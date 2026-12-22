@@ -1,0 +1,531 @@
+//
+//  GitRepositoryTests.swift
+//
+//  Copyright © 2026 Rivia Corp s.r.o.
+//
+
+import Foundation
+import Testing
+
+struct GitRepositoryTests {
+    private typealias LocalBranch = ProjectSnapshot.LocalBranch
+
+    // MARK: - Waiting
+
+    @Test
+    func `lists unpushed commits until they are pushed`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.commit("second")
+        try await test.commit("third")
+        try test.write("edit", to: "new file.txt")
+
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        let branch: LocalBranch = .init(name: "main", isUpstreamSet: true)
+        #expect(before.checkout == .branch(branch))
+        #expect(before.waiting.map(\.subject) == ["third", "second"])
+        #expect(before.settled.map(\.subject) == ["first"])
+        #expect(before.uncommittedCount == 1)
+        #expect(before.behindCount == 0)
+
+        try await test.repository.push(before.waiting[0], of: branch) { _ in /* The output does not matter here. */ }
+        let after: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(after.waiting.isEmpty)
+        #expect(after.settled.map(\.subject) == ["third", "second", "first"])
+    }
+
+    @Test
+    func `pushes only the commits that were shown`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.commit("shown")
+        let shown: ProjectSnapshot = try await test.repository.snapshot()
+        try await test.commit("made by an agent meanwhile")
+
+        try await test.repository.push(shown.waiting[0], of: LocalBranch(name: "main", isUpstreamSet: true)) { _ in
+            // The output does not matter here.
+        }
+
+        #expect(try await test.repository.snapshot().waiting.map(\.subject) == ["made by an agent meanwhile"])
+    }
+
+    @Test
+    func `publishes a branch that is not on GitHub`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("switch", "--create", "feature")
+        try await test.commit("on the feature")
+
+        let snapshot: ProjectSnapshot = try await test.repository.snapshot()
+        let branch: LocalBranch = .init(name: "feature", isUpstreamSet: false)
+        #expect(snapshot.checkout == .branch(branch))
+        #expect(snapshot.waiting.map(\.subject) == ["on the feature"])
+
+        try await test.repository.push(snapshot.waiting[0], of: branch) { _ in /* The output does not matter here. */ }
+        #expect(try await test.run("rev-parse", "--abbrev-ref", "feature@{upstream}") == "origin/feature")
+        #expect(try await test.repository.snapshot().waiting.isEmpty)
+    }
+
+    @Test
+    func `pushes a branch created from prod to a branch of its own`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.addEnvironments()
+        try await test.run("switch", "--create", "hotfix", "origin/prod")
+        try await test.commit("fix")
+
+        let snapshot: ProjectSnapshot = try await test.repository.snapshot()
+        let branch: LocalBranch = .init(name: "hotfix", isUpstreamSet: false)
+        #expect(snapshot.pushState == .ready(branch))
+        #expect(snapshot.waiting.map(\.subject) == ["fix"])
+
+        try await test.repository.push(snapshot.waiting[0], of: branch) { _ in /* The output does not matter here. */ }
+        #expect(try await test.subjectOnGitHub(of: "hotfix") == "fix")
+        #expect(try await test.subjectOnGitHub(of: "prod") == "first")
+        #expect(try await test.run("rev-parse", "--abbrev-ref", "hotfix@{upstream}") == "origin/hotfix")
+    }
+
+    @Test
+    func `leaves prod to releases`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.addEnvironments()
+        try await test.run("switch", "prod")
+        try await test.commit("on prod")
+
+        #expect(try await test.repository.snapshot().pushState == .releaseOnly)
+    }
+
+    @Test
+    func `does not push a commit that was amended after it was shown`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.commit("shown")
+        let shown: ProjectSnapshot = try await test.repository.snapshot()
+        try await test.run("commit", "--amend", "--message", "amended")
+
+        await #expect(throws: GitRepository.ChangedMeanwhile.self) {
+            try await test.repository.push(shown.waiting[0], of: LocalBranch(name: "main", isUpstreamSet: true)) { _ in
+                // The output does not matter here.
+            }
+        }
+        #expect(try await test.subjectOnGitHub(of: "main") == "first")
+    }
+
+    @Test
+    func `reads a repository without commits`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        // Without a commit, a search for library branches must not fall back to the files.
+        try test.write(#"  "identity" : "coreutils","branch" : "burn""#, to: "Package.resolved")
+        try await test.run("add", "--all")
+
+        let snapshot: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(snapshot.headID == nil)
+        #expect(snapshot.waiting.isEmpty)
+        #expect(snapshot.libraryPins.isEmpty)
+        #expect(snapshot.uncommittedCount == 1)
+    }
+
+    @Test
+    func `changes no file when GitHub has nothing new`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+
+        // Any change in `.git` outside `objects` makes the app read the project again.
+        func modificationDates() throws -> [String: Date] {
+            let gitDirectory: URL = test.directory.appending(path: ".git")
+            let paths: [String] = try FileManager.default
+                .subpathsOfDirectory(atPath: gitDirectory.path(percentEncoded: false))
+                .filter { !$0.hasPrefix("objects") }
+            return try .init(uniqueKeysWithValues: paths.map { path in
+                let file: String = gitDirectory.appending(path: path).path(percentEncoded: false)
+                return try (
+                    path,
+                    #require(FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date),
+                )
+            })
+        }
+
+        try await test.repository.fetch()
+        let before: [String: Date] = try modificationDates()
+        try await test.repository.fetch()
+        #expect(try modificationDates() == before)
+    }
+
+    @Test
+    func `lists commits of other branches that are only on another remote`() async throws {
+        let test: TestRepository = try await .init(name: "Zip")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("switch", "--create", "sync")
+        try await test.commit("from upstream")
+        try await test.run("update-ref", "refs/remotes/upstream/main", "sync")
+        try await test.run("switch", "main")
+
+        let other: [OtherBranch] = try await test.repository.snapshot().otherBranches
+        #expect(other.map { $0.commits.map(\.subject) } == [["from upstream"]])
+    }
+
+    @Test
+    func `forgets branches that were deleted on GitHub`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("switch", "--create", "feature")
+        try await test.commit("pushed once")
+        try await test.run("push", "--set-upstream", "origin", "feature")
+        #expect(try await test.repository.snapshot().waiting.isEmpty)
+
+        try await test.git.run(["branch", "--delete", "--force", "feature"], in: test.gitHub, timeLimit: .seconds(30))
+        try await test.repository.fetch()
+
+        #expect(try await test.repository.snapshot().waiting.map(\.subject) == ["pushed once"])
+    }
+
+    @Test
+    func `counts commits that are only on GitHub`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commit("second")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("reset", "--hard", "HEAD~1")
+
+        #expect(try await test.repository.snapshot().behindCount == 1)
+    }
+
+    // MARK: - Other branches
+
+    @Test
+    func `keeps other branches and detached worktrees out of waiting`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("switch", "--create", "agent")
+        try await test.commit("by an agent")
+        try await test.run("switch", "main")
+        let worktree: URL = test.parent.url.appending(path: "detached worktree")
+        try await test.run("worktree", "add", "--detach", worktree.path(percentEncoded: false))
+        try await test.git.run(
+            ["commit", "--allow-empty", "--message", "without a branch"],
+            in: worktree,
+            timeLimit: .seconds(30),
+        )
+
+        let snapshot: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(snapshot.waiting.isEmpty)
+        let subjects: [String: [String]] = Dictionary(uniqueKeysWithValues: snapshot.otherBranches.map { branch in
+            (branch.name, branch.commits.map(\.subject))
+        })
+        #expect(subjects == ["agent": ["by an agent"], "detached worktree": ["without a branch"]])
+    }
+
+    @Test
+    func `hides commits of other branches that landed under another SHA`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("switch", "--create", "agent")
+        for name in ["landed", "remaining"] {
+            try test.write(name, to: "\(name).txt")
+            try await test.run("add", "--all")
+            try await test.run("commit", "--message", name)
+        }
+        try await test.run("switch", "main")
+        try await test.commit("meanwhile")
+        try await test.run("cherry-pick", "agent~1")
+
+        let snapshot: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(snapshot.waiting.map(\.subject) == ["landed", "meanwhile"])
+        #expect(snapshot.otherBranches.map { $0.commits.map(\.subject) } == [["remaining"]])
+
+        try await test.run("cherry-pick", "agent")
+        #expect(try await test.repository.snapshot().otherBranches.isEmpty)
+    }
+
+    // MARK: - Staging and prod
+
+    @Test
+    func `releases staging to prod`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.addEnvironments()
+        try await test.commit("unreleased")
+        try await test.run("push", "origin", "staging")
+
+        let before: Environments.Pair = try await self.environments(of: test)
+        #expect(before.state == .ready)
+        #expect(before.unreleased.map(\.subject) == ["unreleased"])
+
+        try await test.repository.release(before) { _ in /* The output does not matter here. */ }
+        let after: Environments.Pair = try await self.environments(of: test)
+        #expect(after.state == .upToDate)
+        #expect(after.prodCommit.subject == "unreleased")
+    }
+
+    @Test
+    func `refuses a release that would drop commits from prod`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.addEnvironments()
+        try await test.commit("only on staging")
+        try await test.run("push", "origin", "staging")
+        try await test.run("switch", "--detach", "HEAD~1")
+        try await test.commit("only on prod")
+        try await test.run("push", "origin", "HEAD:prod")
+
+        let before: Environments.Pair = try await self.environments(of: test)
+        #expect(before.state == .blocked)
+        #expect(before.prodOnlyCount == 1)
+
+        await #expect(throws: GitFailure.self) {
+            try await test.repository.release(before) { _ in /* The output does not matter here. */ }
+        }
+        #expect(try await self.environments(of: test).prodCommit.subject == "only on prod")
+    }
+
+    @Test
+    func `refuses a release after prod was rolled back`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.addEnvironments()
+        try await test.commit("bad")
+        try await test.run("push", "origin", "staging", "staging:prod")
+        try await test.commit("good")
+        try await test.run("push", "origin", "staging")
+        let confirmed: Environments.Pair = try await self.environments(of: test)
+        #expect(confirmed.unreleased.map(\.subject) == ["good"])
+
+        // Someone else rolls prod back, so this clone does not know.
+        try await test.git.run(["branch", "--force", "prod", "prod~1"], in: test.gitHub, timeLimit: .seconds(30))
+
+        await #expect(throws: GitRepository.ProdChangedMeanwhile.self) {
+            try await test.repository.release(confirmed) { _ in /* The output does not matter here. */ }
+        }
+        #expect(try await test.subjectOnGitHub(of: "prod") == "first")
+    }
+
+    @Test(arguments: [true, false])
+    func `finds unpushed staging commits from another branch`(isOnFeature: Bool) async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.addEnvironments()
+        try await test.commit("unpushed")
+        try await test.run("branch", "feature")
+        try await test.run("switch", isOnFeature ? "feature" : "prod")
+
+        #expect(try await self.environments(of: test).unpushed.map(\.subject) == ["unpushed"])
+    }
+
+    private func environments(of test: TestRepository) async throws -> Environments.Pair {
+        guard case let .used(environments) = try await test.repository.snapshot().environments else {
+            throw CancellationError()
+        }
+
+        return environments
+    }
+
+    // MARK: - Libraries
+
+    @Test
+    func `lists library branches until their changes are on main`() async throws {
+        let test: TestRepository = try await .init(name: "CoreUtils")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("switch", "--create", "burn")
+        try test.write("shared", to: "shared.txt")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "share it")
+
+        let local: LibraryBranch = try #require(try await test.repository.snapshot().libraryBranches.first)
+        #expect(local.name == "burn")
+        #expect(local.commits.map(\.subject) == ["share it"])
+        #expect(local.unpushedCount == 1)
+
+        try await test.run("push", "origin", "burn")
+        #expect(try await test.repository.snapshot().libraryBranches.first?.unpushedCount == 0)
+
+        // The change lands on a main that moved on, so its commit gets a new SHA.
+        try await test.run("switch", "main")
+        try await test.commit("meanwhile")
+        try await test.run("cherry-pick", "burn")
+        try await test.run("push", "origin", "main")
+        let merged: LibraryBranch = try #require(try await test.repository.snapshot().libraryBranches.first)
+        #expect(merged.name == "burn")
+        #expect(merged.commits.isEmpty)
+    }
+
+    @Test
+    func `compares a library branch only with its own copy on GitHub`() async throws {
+        let test: TestRepository = try await .init(name: "CoreUtils")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("switch", "--create", "published")
+        try test.write("shared", to: "shared.txt")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "share it")
+        try await test.run("push", "origin", "published")
+        // Its commit is on GitHub, but projects cannot use a branch that is not there.
+        try await test.run("branch", "local")
+
+        func unpushedCounts() async throws -> [String: Int] {
+            let branches: [LibraryBranch] = try await test.repository.snapshot().libraryBranches
+            return Dictionary(uniqueKeysWithValues: branches.map { ($0.name, $0.unpushedCount) })
+        }
+        #expect(try await unpushedCounts() == ["published": 0, "local": 1])
+
+        // Someone rebased the copy on GitHub, so it has the same change under another SHA.
+        try await test.run("switch", "main")
+        try await test.commit("meanwhile")
+        try await test.run("push", "origin", "main")
+        try await test.run("cherry-pick", "published")
+        try await test.run("push", "--force", "origin", "main:published")
+        try await test.run("reset", "--hard", "origin/main")
+        #expect(try await unpushedCounts() == ["published": 0, "local": 1])
+    }
+
+    @Test
+    func `lists library changes that are only on GitHub`() async throws {
+        let test: TestRepository = try await .init(name: "CoreUtils")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        try await test.run("switch", "--create", "burn")
+        try await test.commit("share it")
+        try await test.run("push", "origin", "burn")
+        try await test.run("switch", "main")
+        try await test.run("branch", "--force", "burn", "main")
+
+        let branch: LibraryBranch = try #require(try await test.repository.snapshot().libraryBranches.first)
+        #expect(branch.commits.map(\.subject) == ["share it"])
+        #expect(branch.unpushedCount == 0)
+    }
+
+    @Test
+    func `finds projects that use a library branch`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("no packages")
+        #expect(try await test.repository.snapshot().libraryPins.isEmpty)
+
+        // Swift Package Manager indents with two spaces.
+        // swiftlint:disable indentation_width
+        try test.write(
+            """
+            {
+              "pins" : [
+                {
+                  "identity" : "alerttoast",
+                  "state" : {
+                    "branch" : "master",
+                    "revision" : "76a1c1793cd3443001c20c6033beb84453b25d9f"
+                  }
+                },
+                {
+                  "identity" : "backendutils",
+                  "state" : {
+                    "branch" : "main",
+                    "revision" : "ceb1d6e93cd3443001c20c6033beb84453b25d9f"
+                  }
+                },
+                {
+                  "identity" : "coreutils",
+                  "state" : {
+                    "branch" : "reuse/burn-1",
+                    "revision" : "35d2e2283c87dbcfaf6ec096828bb8d8043e0921"
+                  }
+                }
+              ]
+            }
+
+            """,
+            to: "Package.resolved",
+        )
+        // swiftlint:enable indentation_width
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "deps: update coreutils")
+
+        let snapshot: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(snapshot.libraryPins == [snapshot.headID: [LibraryPin(library: "CoreUtils", branch: "reuse/burn-1")]])
+    }
+
+    // MARK: - Commit details
+
+    @Test
+    func `reads names, renames and binary files of a real commit`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try test.write("a\n", to: "sp ace.txt")
+        try test.write("x\n", to: "q\"uote b/.txt".replacing("/", with: ""))
+        try test.write("č\n", to: "žluť.txt")
+        try test.write("\0\u{1}", to: "binary")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "first")
+        try await test.run("mv", "sp ace.txt", "new name.txt")
+        try test.write("x\ny\n", to: "q\"uote b.txt")
+        try test.write("-- x\n", to: "žluť.txt")
+        try test.write("\0\u{2}", to: "binary")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "second\n\nWhy it changed.")
+
+        let commit: Commit = try #require(try await test.repository.snapshot().waiting.first)
+        let details: CommitDetails = try await test.repository.details(of: commit)
+        #expect(details.body == "Why it changed.")
+        let changes: [String: FileDiff.Change] = .init(
+            uniqueKeysWithValues: zip(details.files.map(\.path), details.files.map(\.change)),
+        )
+        #expect(changes == [
+            "binary": .modified,
+            "new name.txt": .renamed(from: "sp ace.txt"),
+            "q\"uote b.txt": .modified,
+            "žluť.txt": .modified,
+        ])
+        #expect(details.files.first { $0.path == "binary" }?.content == .binary)
+    }
+
+    // MARK: - Discovery
+
+    @Test(arguments: [
+        ("https://github.com/RiviaCorp/PlantCare.git", "PlantCare"),
+        ("https://github.com/RiviaCorp/CoreUtils\n", "CoreUtils"),
+        ("git@github.com:riviacorp/riviacorp.com.git", "riviacorp.com"),
+        ("https://github.com/Adamekka/Havranov.git", nil),
+        ("https://github.com/RiviaCorpFake/App.git", nil),
+    ])
+    func `recognizes the organization's repositories`(remote: String, name: String?) {
+        #expect(Organization.repositoryName(ofRemote: remote) == name)
+    }
+
+    @Test
+    func `finds only the organization's clones`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.git.run(["init", "personal"], in: test.parent.url, timeLimit: .seconds(30))
+
+        let discovery: GitRepository.Discovery = try await GitRepository.find(
+            in: test.parent.url,
+            skipping: [],
+            git: test.git,
+        )
+        #expect(discovery.repositories.map(\.name) == ["PlantCare"])
+        #expect(discovery.unrelated.map(\.lastPathComponent) == ["personal"])
+    }
+
+    @Test
+    func `keeps a clone in the list when Git cannot read it`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try test.write("not a setting", to: ".git/config")
+
+        let discovery: GitRepository.Discovery = try await GitRepository.find(
+            in: test.parent.url,
+            skipping: [],
+            git: test.git,
+        )
+        #expect(discovery.repositories.map(\.name) == ["PlantCare"])
+    }
+
+    @Test(arguments: [
+        ("fatal: repository 'https://github.com/RiviaCorp/Gone.git/' not found\nremote: Repository not found.", true),
+        ("fatal: unable to access: The requested URL returned error: 403", true),
+        ("error: cannot lock ref 'refs/remotes/origin/main': is at 1 but expected 2", false),
+        ("fatal: unable to access: The requested URL returned error: 429", false),
+        ("fatal: unable to access: LibreSSL SSL_connect: SSL_ERROR_SYSCALL", false),
+    ])
+    func `gives up only on failures that someone has to fix`(output: String, isPermanent: Bool) {
+        #expect(GitFailure(command: "git fetch", output: output).isPermanent == isPermanent)
+    }
+}

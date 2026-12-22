@@ -1,0 +1,119 @@
+//
+//  CommitView.swift
+//
+//  Copyright © 2026 Rivia Corp s.r.o.
+//
+
+import SwiftUI
+
+struct CommitView: View {
+    private enum Content {
+        case failed(Problem)
+        case loaded(CommitDetails)
+        case loading
+    }
+
+    @Environment(ProjectStore.self) private var store: ProjectStore
+    let commit: Commit
+    let projectID: Project.ID
+    @State private var content: Content = .loading
+    /// Whether the commit was unpushed when it was opened.
+    @State private var wasWaiting: Bool = false
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+                self.header
+                    .padding()
+                switch self.content {
+                    case let .failed(problem):
+                        ProblemView(problem: problem)
+                            .padding()
+
+                    case let .loaded(details):
+                        ForEach(details.files) { file in
+                            FileDiffView(file: file)
+                        }
+
+                    case .loading:
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                }
+            }
+        }
+        .background(.background)
+        .navigationTitle(self.projectID.lastPathComponent)
+        .navigationSubtitle(self.commit.shortID)
+        .toolbar {
+            if let project: Project = self.project {
+                OpenInT3CodeButton(project: project)
+            }
+        }
+        .task(id: self.commit.id) { await self.load() }
+    }
+
+    private var project: Project? {
+        self.store.projects.first { $0.id == self.projectID }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(self.commit.subject)
+                .font(.title3.weight(.semibold))
+            if case let .loaded(details) = self.content, !details.body.isEmpty {
+                Text(details.body)
+                    .foregroundStyle(.secondary)
+            }
+            if
+                self.wasWaiting, let snapshot: ProjectSnapshot = self.project?.snapshot,
+                !snapshot.waiting.contains(self.commit)
+            {
+                if snapshot.settled.contains(self.commit) {
+                    Label("Pushed", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    // An agent can amend a commit while it is being read, and Push then sends the new one.
+                    Label("Replaced or moved since you opened it", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+            HStack(spacing: 12) {
+                Text(self.commit.author)
+                Text(self.commit.date, format: .dateTime.day().month().hour().minute())
+                Text(self.commit.shortID)
+                    .monospaced()
+                if case let .loaded(details) = self.content {
+                    Spacer()
+                    Text("\(details.files.count.counting("file"))")
+                    ChangeCounts(
+                        added: details.files.reduce(0) { $0 + $1.addedCount },
+                        removed: details.files.reduce(0) { $0 + $1.removedCount },
+                    )
+                }
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func load() async {
+        guard let project: Project = self.project else {
+            return
+        }
+
+        if project.snapshot?.waiting.contains(self.commit) == true {
+            self.wasWaiting = true
+        }
+        self.content = .loading
+        do {
+            self.content = try await .loaded(project.repository.details(of: self.commit))
+        } catch is CancellationError {
+            // Another commit was selected.
+        } catch {
+            self.content = .failed(Problem(title: "Could not show this commit", error: error))
+        }
+    }
+}

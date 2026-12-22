@@ -1,0 +1,6 @@
+# Unpushed
+
+- Start with [docs/README.md](docs/README.md) for product behavior and decisions.
+- Keep the app direct and minimal for one user and one GitHub organization. Hardcode the organization's conventions instead of adding settings.
+- Never test pushes or releases against the organization's repositories. Use the temporary repositories in the tests.
+- To try Push and Release in the running app, open it with `open --env CFFIXED_USER_HOME=<temporary folder>`. It then reads `<temporary folder>/Coding` instead of the real one. A clone counts as the organization's when its `origin` is a local path ending in `github.com/RiviaCorp/<name>.git`. Check that only these clones are listed before pressing anything.

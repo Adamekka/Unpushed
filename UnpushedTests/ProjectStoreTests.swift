@@ -1,0 +1,451 @@
+//
+//  ProjectStoreTests.swift
+//
+//  Copyright © 2026 Rivia Corp s.r.o.
+//
+
+import Foundation
+import Testing
+
+@Suite(.timeLimit(.minutes(1)))
+struct ProjectStoreTests {
+    // MARK: - Pushing
+
+    @Test
+    func `keeps the commits in the list when a push is stopped`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("waiting")
+        let started: URL = test.parent.url.appending(path: "started")
+        try test.writeHook("pre-push", in: test.directory.appending(path: ".git"), """
+            touch '\(started.path(percentEncoded: false))'
+            sleep 60
+            """)
+        let store: ProjectStore = await self.startedStore(test.parent)
+
+        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        try await self.wait { FileManager.default.fileExists(atPath: started.path(percentEncoded: false)) }
+        store.stop(store.projects[0])
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.projects[0].problem == nil)
+        #expect(store.waiting.map { $0.snapshot.waiting.map(\.subject) } == [["waiting"]])
+    }
+
+    @Test
+    func `shows why a push failed`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("waiting")
+        try test.writeHook("pre-push", in: test.directory.appending(path: ".git"), "echo 'tests failed'; exit 1")
+        let store: ProjectStore = await self.startedStore(test.parent)
+
+        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.projects[0].problem?.details.contains("tests failed") == true)
+        #expect(store.waiting.count == 1)
+
+        store.dismissProblem(of: store.projects[0])
+        #expect(store.projects[0].problem == nil)
+        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        try await self.wait { store.projects[0].activity == .idle }
+        #expect(store.projects[0].problem != nil)
+
+        // Pushing from a terminal instead settles the problem.
+        try await test.run("push", "--no-verify", "origin", "main")
+        await store.refreshEverything()
+        #expect(store.projects[0].problem == nil)
+        #expect(store.waiting.isEmpty)
+    }
+
+    @Test
+    func `says why it could not find out what a stopped push did`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("waiting")
+        let started: URL = test.parent.url.appending(path: "started")
+        try test.writeHook("pre-push", in: test.directory.appending(path: ".git"), """
+            touch '\(started.path(percentEncoded: false))'
+            sleep 60
+            """)
+        let store: ProjectStore = await self.startedStore(test.parent)
+
+        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        try await self.wait { FileManager.default.fileExists(atPath: started.path(percentEncoded: false)) }
+        try FileManager.default.removeItem(at: test.gitHub)
+        store.stop(store.projects[0])
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.projects[0].problem?.title == "Could not check whether PlantCare reached main on GitHub")
+        #expect(store.pushRuns
+            .values
+            .first?
+            .log
+            .contains { $0.contains("does not appear to be a git repository") } == true)
+    }
+
+    @Test
+    func `shows the output of lefthook's checks while they run`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        let proceed: URL = test.parent.url.appending(path: "proceed")
+        // YAML indents with two spaces.
+        // swiftlint:disable indentation_width
+        try await test.installLefthook(
+            """
+            pre-push:
+              commands:
+                tests:
+                  run: echo compiling && until [ -e '\(proceed.path(percentEncoded: false))' ]; do sleep 0.1; done
+                zebra:
+                  run: echo "pushing $(cut -d ' ' -f 1)"
+                  use_stdin: true
+
+            """,
+            // swiftlint:enable indentation_width
+        )
+        try await test.commit("waiting")
+        let store: ProjectStore = await self.startedStore(test.parent)
+
+        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        let run: PushRun = try #require(store.pushRuns.values.first)
+        #expect(store.selection == .push(run))
+        try await self.wait { run.latestLine == "compiling" }
+        #expect(run.checks.map(\.name) == ["tests", "zebra"])
+        #expect(run.checks[1].state == .waiting)
+
+        try Data().write(to: proceed)
+        try await self.wait { store.projects[0].activity == .idle }
+        #expect(run.checks.map(\.state) == [.passed, .passed])
+        #expect(run.upload == .passed)
+        #expect(run.log.contains { $0.hasPrefix("  pushing ") && $0.count > 20 })
+        #expect(try await test.subjectOnGitHub(of: "main") == "waiting")
+    }
+
+    // MARK: - Releasing
+
+    @Test
+    func `releases as soon as the confirmation is on screen`() async throws {
+        let test: TestRepository = try await self.repositoryWithRelease(name: "PlantCare", in: TestDirectory())
+        let store: ProjectStore = await self.startedStore(test.parent)
+
+        store.prepareRelease(of: store.projects[0])
+        try await self.wait { store.releaseCandidate != nil }
+        let candidate: ReleaseCandidate = try #require(store.releaseCandidate)
+        #expect(candidate.environments.unreleased.map(\.subject) == ["unreleased"])
+        store.release(candidate)
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.projects[0].problem == nil)
+        #expect(try await test.subjectOnGitHub(of: "prod") == "unreleased")
+        #expect(store.withEnvironments.map(\.environments.state) == [.upToDate])
+    }
+
+    /// AppPlatform plans the production configuration only when a push goes to prod.
+    @Test(arguments: [true, false])
+    func `runs every check except the tests before a release`(isConfigurationValid: Bool) async throws {
+        let test: TestRepository = try await self.repositoryWithRelease(name: "PlantCare", in: TestDirectory())
+        // As if the commit had landed on GitHub and nobody pulled it. Lefthook then sees no difference to prod.
+        try await test.run("reset", "--hard", "origin/prod")
+        // YAML indents with two spaces.
+        // swiftlint:disable indentation_width
+        try await test.installLefthook(
+            """
+            pre-push:
+              commands:
+                railway-config:
+                  run: echo "planning $(cut -d ' ' -f 3)"; \(isConfigurationValid)
+                  use_stdin: true
+                tests:
+                  run: "false"
+
+            """,
+            // swiftlint:enable indentation_width
+        )
+        let store: ProjectStore = await self.startedStore(test.parent)
+
+        store.prepareRelease(of: store.projects[0])
+        try await self.wait { store.releaseCandidate != nil }
+        try store.release(#require(store.releaseCandidate))
+        try await self.wait { store.projects[0].activity == .idle }
+
+        let run: PushRun = try #require(store.pushRuns.values.first)
+        #expect(run.log.contains("  planning refs/heads/prod"))
+        #expect(run.checks.map(\.name) == ["railway-config", "tests"])
+        #expect(run.checks.map(\.state) == [isConfigurationValid ? .passed : .failed, .skipped])
+        #expect(try await test.subjectOnGitHub(of: "prod") == (isConfigurationValid ? "unreleased" : "first"))
+    }
+
+    @Test
+    func `says that a release was refused even when prod has its commits already`() async throws {
+        let test: TestRepository = try await self.repositoryWithRelease(name: "PlantCare", in: TestDirectory())
+        let store: ProjectStore = await self.startedStore(test.parent)
+        store.prepareRelease(of: store.projects[0])
+        try await self.wait { store.releaseCandidate != nil }
+
+        // Someone releases the same commits from a terminal while the confirmation is open.
+        try await test.run("push", "origin", "staging:prod")
+        try store.release(#require(store.releaseCandidate))
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.projects[0].problem?.title == "Could not release PlantCare")
+        #expect(store.pushRuns.values.first?.isFailed == true)
+    }
+
+    @Test
+    func `does not wonder about prod when a release could not start`() async throws {
+        let test: TestRepository = try await self.repositoryWithRelease(name: "PlantCare", in: TestDirectory())
+        let store: ProjectStore = await self.startedStore(test.parent)
+        store.prepareRelease(of: store.projects[0])
+        try await self.wait { store.releaseCandidate != nil }
+
+        try FileManager.default.removeItem(at: test.gitHub)
+        try store.release(#require(store.releaseCandidate))
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.projects[0].problem?.title == "Could not release PlantCare")
+    }
+
+    @Test
+    func `asks about one release at a time`() async throws {
+        let parent: TestDirectory = try .init()
+        _ = try await self.repositoryWithRelease(name: "PlantCare", in: parent)
+        _ = try await self.repositoryWithRelease(name: "Alarm", in: parent)
+        let store: ProjectStore = await self.startedStore(parent)
+        let first: Project = try #require(store.projects.first { $0.name == "PlantCare" })
+        let second: Project = try #require(store.projects.first { $0.name == "Alarm" })
+
+        store.prepareRelease(of: first)
+        store.prepareRelease(of: second)
+        try await self.wait { store.releaseCandidate != nil }
+        store.prepareRelease(of: second)
+
+        #expect(store.projects.allSatisfy { $0.activity == .idle })
+        #expect(store.releaseCandidate?.projectName == "PlantCare")
+    }
+
+    @Test
+    func `says when a release reached prod before it was stopped`() async throws {
+        let test: TestRepository = try await self.repositoryWithRelease(name: "PlantCare", in: TestDirectory())
+        let store: ProjectStore = await self.startedStore(test.parent)
+        store.prepareRelease(of: store.projects[0])
+        try await self.wait { store.releaseCandidate != nil }
+
+        // "GitHub" has already moved prod when it runs this.
+        let received: URL = test.parent.url.appending(path: "received")
+        try test.writeHook("post-receive", in: test.gitHub, """
+            touch '\(received.path(percentEncoded: false))'
+            sleep 60
+            """)
+        try store.release(#require(store.releaseCandidate))
+        try await self.wait { FileManager.default.fileExists(atPath: received.path(percentEncoded: false)) }
+        store.stop(store.projects[0])
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.projects[0].problem?.title == "PlantCare was released before it could be stopped")
+        #expect(store.withEnvironments.map(\.environments.state) == [.upToDate])
+    }
+
+    private func repositoryWithRelease(name: String, in parent: TestDirectory) async throws -> TestRepository {
+        let test: TestRepository = try await .init(name: name, in: parent)
+        try await test.addEnvironments()
+        try await test.commit("unreleased")
+        try await test.run("push", "origin", "staging")
+        return test
+    }
+
+    // MARK: - Refreshing
+
+    @Test
+    func `keeps a failed check visible when Refresh interrupts a running one`() async throws {
+        let parent: TestDirectory = try .init()
+        let missing: TestRepository = try await .init(name: "Alarm", in: parent)
+        let slow: TestRepository = try await .init(name: "PlantCare", in: parent)
+        try FileManager.default.removeItem(at: missing.gitHub)
+        try await slow.run("config", "remote.origin.uploadpack", "sleep 1; git-upload-pack")
+        let store: ProjectStore = await self.startedStore(parent)
+        #expect(self.failedChecks(in: store) == ["Could not check Alarm on GitHub"])
+
+        async let running: Void = store.fetchForTesting()
+        async let refresh: Void = store.refreshEverything()
+        _ = await (running, refresh)
+
+        #expect(self.failedChecks(in: store) == ["Could not check Alarm on GitHub"])
+    }
+
+    @Test
+    func `drops a clone that moved to another owner on Refresh`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("waiting")
+        let store: ProjectStore = await self.startedStore(test.parent)
+        #expect(store.waiting.count == 1)
+
+        try await test.run("remote", "set-url", "origin", "https://example.com/PlantCare.git")
+        await store.refreshEverything()
+
+        #expect(store.projects.isEmpty)
+    }
+
+    @Test
+    func `Refresh starts again after a failed start`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        var isShellReadable: Bool = false
+        let store: ProjectStore = .init(testing: test.parent.url) {
+            guard isShellReadable else {
+                throw LoginShell.Unreadable(shell: "fish", output: "")
+            }
+
+            return TestRepository.environment
+        }
+        await store.start()
+        #expect(store.projects.isEmpty)
+
+        isShellReadable = true
+        await store.refreshEverything()
+        #expect(store.projects.map(\.name) == ["PlantCare"])
+    }
+
+    @Test
+    func `shows a commit made while other projects were still loading`() async throws {
+        let parent: TestDirectory = try .init()
+        let changed: TestRepository = try await .init(name: "PlantCare", in: parent)
+        try await changed.commit("first")
+        let slow: TestRepository = try await .init(name: "Slow", in: parent)
+        try await slow.commit("first")
+        // Reading the slow project takes long enough for an agent to commit in the other one, which was read already.
+        let tools: URL = parent.url.appending(path: "tools", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: false)
+        let git: URL = tools.appending(path: "git")
+        let path: String = try #require(TestRepository.environment["PATH"])
+        try Data(
+            """
+            #!/bin/sh
+            PATH=\(path)
+            case "$PWD $*" in
+                */Slow\\ status*) sleep 1; git -C ../PlantCare commit --allow-empty --message meanwhile >&2 ;;
+            esac
+            exec git "$@"
+            """.utf8,
+        ).write(to: git)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: git.path(percentEncoded: false),
+        )
+
+        let store: ProjectStore = .init(testing: parent.url) {
+            TestRepository.environment.merging(["PATH": "\(tools.path(percentEncoded: false)):\(path)"]) { $1 }
+        }
+        await store.start()
+        try await self.wait {
+            store.waiting.contains { $0.snapshot.waiting[0].subject == "meanwhile" }
+        }
+    }
+
+    // MARK: - Libraries
+
+    @Test
+    func `lists staging on GitHub as a user of a library branch`() async throws {
+        let parent: TestDirectory = try .init()
+        let library: TestRepository = try await .init(name: "CoreUtils", in: parent)
+        try await library.commit("first")
+        try await library.run("push", "origin", "main")
+        let backend: TestRepository = try await .init(name: "PlantCareBackend", in: parent)
+        try await backend.addEnvironments()
+        try backend.write(
+            """
+            "identity" : "coreutils",
+            "branch" : "shared",
+
+            """,
+            to: "Package.resolved",
+        )
+        try await backend.commit("deps: update coreutils")
+        // As if another worktree had pushed it.
+        try await backend.run("push", "origin", "staging")
+        try await backend.run("reset", "--hard", "HEAD~1")
+        // A second clone has the same staging on GitHub.
+        try await backend.git.run(
+            ["clone", backend.gitHub.path(percentEncoded: false), "backup"],
+            in: parent.url,
+            timeLimit: .seconds(30),
+        )
+
+        let store: ProjectStore = await self.startedStore(parent)
+        #expect(store.projects.map(\.name).contains("backup"))
+        #expect(store.libraryBranches.map(\.users) == [[.init(projectName: "PlantCareBackend", branchName: "staging")]])
+    }
+
+    @Test
+    func `tells a merged library branch from a missing one`() async throws {
+        let parent: TestDirectory = try .init()
+        let library: TestRepository = try await .init(name: "CoreUtils", in: parent)
+        try await library.commit("first")
+        try await library.run("branch", "merged")
+        try await library.run("push", "origin", "main", "merged")
+        for (name, branch) in [("Alarm", "missing"), ("PlantCare", "merged")] {
+            let app: TestRepository = try await .init(name: name, in: parent)
+            try app.write(
+                """
+                "identity" : "coreutils",
+                "branch" : "\(branch)",
+
+                """,
+                to: "Package.resolved",
+            )
+            try await app.commit("deps: update coreutils")
+        }
+
+        let store: ProjectStore = await self.startedStore(parent)
+        let stages: [String: String] = .init(uniqueKeysWithValues: store.libraryBranches.map { branch in
+            (branch.pin.branch, String(describing: branch.stage))
+        })
+        #expect(stages == ["merged": "merged", "missing": "notFound"])
+    }
+
+    @Test
+    func `keeps library branches without a date in one order`() async throws {
+        let parent: TestDirectory = try .init()
+        let library: TestRepository = try await .init(name: "CoreUtils", in: parent)
+        try await library.commit("first")
+        try await library.run("push", "origin", "main")
+        // Enough branches that a random order is unlikely to be the right one.
+        let names: [String] = ["a", "b", "c", "d", "e"]
+        for name in names {
+            let app: TestRepository = try await .init(name: "App-\(name)", in: parent)
+            try app.write(
+                """
+                "identity" : "coreutils",
+                "branch" : "\(name)",
+
+                """,
+                to: "Package.resolved",
+            )
+            try await app.commit("deps: update coreutils")
+        }
+
+        let store: ProjectStore = await self.startedStore(parent)
+        #expect(store.libraryBranches.map(\.pin.branch) == names)
+    }
+
+    // MARK: - Helpers
+
+    private func startedStore(_ parent: TestDirectory) async -> ProjectStore {
+        let store: ProjectStore = .init(testing: parent.url) { TestRepository.environment }
+        await store.start()
+        return store
+    }
+
+    private func failedChecks(in store: ProjectStore) -> [String] {
+        switch store.fetchState {
+            case let .failed(problems):
+                problems.map(\.title)
+
+            case .fetched, .fetching, .notFetched:
+                []
+        }
+    }
+
+    /// The suite's time limit ends a wait that never succeeds.
+    private func wait(until condition: () -> Bool) async throws {
+        while !condition() {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+}

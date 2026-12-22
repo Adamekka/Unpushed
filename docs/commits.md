@@ -1,0 +1,66 @@
+# Commits
+
+An unpushed commit waits for the user. A pushed commit is settled.
+
+## Projects
+
+- The app shows every clone directly inside `~/Coding` whose `origin` belongs to the RiviaCorp organization on GitHub. There is nothing to configure.
+- New clones appear when the app becomes active or on Refresh. A clone whose remote changed is noticed on Refresh.
+- A clone that Git cannot read stays listed at the top with the reason, because it may have something waiting.
+- Linked worktrees are not separate projects. Their branches appear under the repository they belong to.
+
+## Waiting
+
+- Lists the commits of the checked-out branch that are missing from its branch on GitHub. Projects with the newest commits come first.
+- A branch is compared with the branch of the same name on GitHub, or with everything on GitHub when there is none.
+- "Everything is pushed" appears only when every project could be read.
+- Uncommitted files are only counted. The app cannot commit, stage or discard.
+
+## Pushing
+
+- Push sends exactly the commits that were listed, and its button says how many. Commits an agent adds in the meantime stay unpushed. If an agent amended or removed the listed ones, nothing is pushed.
+- Push always updates the branch of the same name on GitHub. Git records the branch a new one was created from as its upstream, for example prod for a hotfix, and pushing there would skip the confirmation of a release. The first push replaces that upstream.
+- Prod cannot be pushed. It only changes through a [release](staging-and-prod.md#releasing).
+- Push is unavailable when GitHub has commits the branch lacks, because the user has to rebase first. It is also unavailable without a checked-out branch.
+- The app never force-pushes.
+- The repository's own pre-push hooks run and can take minutes. Stop ends the push together with its hooks.
+- Push opens a [page that follows it](#following-a-push).
+- The reason of a failed push stays visible until its commits are pushed some other way, the next push, or the user dismisses it.
+- After a stopped push, or one that failed while sending, the app asks GitHub what arrived, because GitHub can accept a push just before it ends. A push that a check or the app itself refused sent nothing.
+- Quitting the app lets a running push or release finish.
+
+### Following a push
+
+- The page lists the checks lefthook runs before the push, then GitHub, each with its state and time. Below is everything Git and the checks print, while they print it.
+- Lefthook tells which checks passed only after the last one. Until then a check that is over is shown as ended, not as passed.
+- A check that lefthook skipped is shown as skipped, never as passed.
+- After a failure, the lines that say what went wrong are repeated above the full output, because they are hard to find among thousands of others. Lines that only repeat an error or say that there was one are left out.
+- The output follows the newest line until the user scrolls away from it. Find searches it.
+- Push Again is offered only while the branch of the failed push is still checked out.
+- The project's row in the list shows the running check and its newest line. It opens the page, and so does the reason of a failed push.
+- When a push fails while another app is active, the Dock icon bounces once.
+- The checks are listed only for repositories with a `lefthook.yml` whose hooks are installed. Other hooks run too, but only their output is shown.
+
+## Other branches
+
+- Unpushed commits outside the checked-out branch, such as agents' worktrees, are listed separately and start collapsed, so they neither get lost nor hide the waiting ones.
+- A commit whose exact changes are already in the checked-out branch is hidden, because agents rebase their work and leave the old commits behind. A commit that changed while resolving a conflict stays listed. Merge commits are not listed.
+- A commit on several branches is listed under one of them.
+
+## Settled
+
+- The 100 newest pushed commits of the checked-out branches of all projects.
+
+## Diff
+
+- When an agent amends the commit on screen, its page says that it was replaced, because Push sends the new one.
+- A commit shows its message and changed files. A merge shows what it changed on the branch it was merged into.
+- Files with more than 1,000 changed lines start collapsed. A commit with a patch over 20 MB is not shown.
+
+## Known gaps
+
+- When a push hook runs its checks in parallel, only the one that started last is shown as running.
+- When an agent amends a commit while a pre-push hook is running, the listed commit is still pushed. Checking again after the hook is not possible, because Git itself continues with the push.
+- A message that a push was refused or a check failed can stay after its commits reached GitHub: when an agent amended them just before Push, or someone pushed them from a terminal while the check was running. It goes away when it is dismissed or at the next push.
+- When commits were removed from a branch on GitHub since the last check, pushing that branch adds them back.
+- Quitting during a push hides why it failed. The commits are still waiting at the next launch, and pushing again shows the reason.

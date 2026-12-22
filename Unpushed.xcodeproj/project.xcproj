@@ -1,0 +1,152 @@
+{
+  "default-configuration": "Release",
+  "configurations": [
+    "Debug",
+    "Release"
+  ],
+  "localizations": {
+    "development": "en",
+    "supported": []
+  },
+  "files": [
+    {
+      "kind": "folder",
+      "path": "Unpushed",
+      "target-membership": [
+        "Unpushed",
+        "UnpushedTests"
+      ],
+      "membership-exceptions": [
+        {
+          "target": "UnpushedTests",
+          "exclusions": [
+            "Assets.xcassets",
+            "UnpushedApp.swift"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "folder",
+      "path": "UnpushedTests",
+      "target-membership": [
+        "UnpushedTests"
+      ]
+    },
+    {
+      "kind": "group",
+      "name": "Products",
+      "children": [
+        {
+          "path": "<PRODUCTS>/Unpushed.app",
+          "id": "A10000000000000000000001",
+          "type": "wrapper.application",
+          "index": false
+        },
+        {
+          "path": "<PRODUCTS>/UnpushedTests.xctest",
+          "id": "A10000000000000000000002",
+          "type": "wrapper.cfbundle",
+          "index": false
+        }
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "name": "Unpushed",
+      "id": "A10000000000000000000010",
+      "product": "Products/Unpushed.app",
+      "product-type": "application",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+        {
+          "kind": "script",
+          "name": "Lint",
+          "log-environment-variables": true,
+          "run-on-every-build": true,
+          "shell": "/bin/sh",
+          "script": [
+            "# Xcode does not inherit Apple Silicon Homebrew's executable search path.",
+            "if [ \"$(uname -m)\" = arm64 ]; then",
+            "    export PATH=\"/opt/homebrew/bin:$PATH\"",
+            "fi",
+            "",
+            "cd \"${SRCROOT:?Xcode must provide SRCROOT}\" || exit 1",
+            "",
+            "if command -v swiftlint > /dev/null 2>&1; then",
+            "    swiftlint",
+            "else",
+            "    echo \"warning: SwiftLint not installed, download from https://github.com/realm/SwiftLint\"",
+            "fi",
+            ""
+          ]
+        }
+      ],
+      "build-settings": {
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "0",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "MARKETING_VERSION": "0.0.0",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+        "ENABLE_APP_SANDBOX": "NO",
+        "ENABLE_HARDENED_RUNTIME": "YES",
+        "ENABLE_PREVIEWS": "YES",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Unpushed",
+        "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption": "NO",
+        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.developer-tools",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.adamekka.Unpushed"
+      }
+    },
+    {
+      "name": "UnpushedTests",
+      "id": "A10000000000000000000020",
+      "product": "Products/UnpushedTests.xctest",
+      "product-type": "bundle.unit-test",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources"
+      ],
+      "build-settings": {
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "0",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "MARKETING_VERSION": "0.0.0",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.adamekka.UnpushedTests"
+      }
+    }
+  ],
+  "build-settings": {
+    "ALWAYS_SEARCH_USER_PATHS": "NO",
+    "CLANG_ENABLE_MODULES": "YES",
+    "CLANG_ENABLE_OBJC_ARC": "YES",
+    "COPY_PHASE_STRIP": "NO",
+    "DEAD_CODE_STRIPPING": "YES",
+    "DEBUG_INFORMATION_FORMAT[config=Debug]": "dwarf",
+    "DEBUG_INFORMATION_FORMAT[config=Release]": "dwarf-with-dsym",
+    "DEVELOPMENT_TEAM": "CZ9K8BS2UU",
+    "ENABLE_NS_ASSERTIONS[config=Release]": "NO",
+    "ENABLE_TESTABILITY[config=Debug]": "YES",
+    "ENABLE_USER_SCRIPT_SANDBOXING": "NO",
+    "MACOSX_DEPLOYMENT_TARGET": "26.0",
+    "ONLY_ACTIVE_ARCH[config=Debug]": "YES",
+    "SDKROOT": "macosx",
+    "SUPPORTED_PLATFORMS": "macosx",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG $(inherited)",
+    "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+    "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
+    "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
+    "SWIFT_EMIT_LOC_STRINGS": "YES",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
+    "SWIFT_STRICT_CONCURRENCY": "complete",
+    "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+    "SWIFT_VERSION": "6.0"
+  },
+  "last-upgrade": "27.3",
+  "last-swift-update": "27.3"
+}

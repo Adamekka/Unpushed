@@ -1,0 +1,8 @@
+# Unpushed documentation
+
+Unpushed is a Mac app that shows what waits for the user across every RiviaCorp repository, so they never switch projects to find it.
+
+- [Commits](commits.md): which projects appear, waiting and settled commits, other branches, pushing, and the diff view.
+- [Staging and prod](staging-and-prod.md): what each backend still has to release, and how a release works.
+- [Library branches](library-branches.md): CoreUtils and BackendUtils changes that are not on main, and the projects using them.
+- [Git access](git-access.md): how the app runs Git, checks GitHub, and reports failures.
