@@ -26,9 +26,13 @@ struct CommitView: View {
     @State private var threads: Threads = .loading
     /// Whether the commit was unpushed when it was opened.
     @State private var wasWaiting: Bool = false
+    @State private var scroll: SidewaysScroll = .init()
+    @AppStorage("wrapsLines") private var wrapsLines: Bool = true
 
     var body: some View {
-        ScrollView {
+        // Changing the directions while the view is open would put it under the sidebar. When lines wrap, there is
+        // nothing to scroll to at the side.
+        ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                 self.header
                     .padding()
@@ -39,7 +43,12 @@ struct CommitView: View {
 
                     case let .loaded(details):
                         ForEach(details.files) { file in
-                            FileDiffView(file: file, colors: details.colors[file.id])
+                            FileDiffView(
+                                file: file,
+                                colors: details.colors[file.id],
+                                wrapsLines: self.wrapsLines,
+                                scroll: self.scroll,
+                            )
                         }
 
                     case .loading:
@@ -48,11 +57,19 @@ struct CommitView: View {
                             .padding()
                 }
             }
+            .modifier(PinnedSideways(wrapsLines: self.wrapsLines, scroll: self.scroll))
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.x + geometry.contentInsets.leading
+        } action: { _, offset in
+            self.scroll.offset = offset
         }
         .background(.background)
         .navigationTitle(self.projectID.lastPathComponent)
         .navigationSubtitle(self.commit.shortID)
         .toolbar {
+            Toggle("Word Wrap", isOn: self.$wrapsLines)
             if let project: Project = self.project {
                 switch self.threads {
                     case .failed:

@@ -8,10 +8,15 @@ import SwiftUI
 
 /// A line before the commit on the left and after it on the right.
 struct DiffRowView: View {
+    /// A longer line wraps anyway, because it can get wider than the 16,384 pixels a GPU draws at once.
+    private static let longestUnwrappedLine: Int = 1000
+
     let row: FileDiff.Row
     /// A new or deleted file has nothing to compare, so its lines get the whole width.
     let change: FileDiff.Change
     let colors: SyntaxColors?
+    let wrapsLines: Bool
+    let scroll: SidewaysScroll
     /// Every selectable text is an AppKit view of its own. With one on every line, scrolling through a large diff takes
     /// twice as long, so a line only gets it once the pointer was there. It keeps it, so the selection stays.
     @State private var isSelectable: Bool = false
@@ -58,23 +63,19 @@ struct DiffRowView: View {
     }
 
     private func side(_ line: FileDiff.Line?, number: Int?, tokens: [SyntaxToken]?) -> some View {
-        let text: Text = .init(self.text(of: line, tokens: tokens))
-
-        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(verbatim: number.map(String.init) ?? "")
                 .foregroundStyle(.tertiary)
                 .frame(width: 40, alignment: .trailing)
             Text(verbatim: line.map(self.sign) ?? "")
                 .frame(width: 18)
                 .foregroundStyle(self.color(of: line))
-            Group {
-                if self.isSelectable {
-                    text.textSelection(.enabled)
-                } else {
-                    text
-                }
+            if self.wrapsLines || (line?.text.utf8.count ?? 0) > Self.longestUnwrappedLine {
+                self.code(line, tokens: tokens)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                SidewaysCode(scroll: self.scroll, code: self.code(line, tokens: tokens))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 1)
         .padding(.trailing, 8)
@@ -83,6 +84,17 @@ struct DiffRowView: View {
             line == nil ? AnyShapeStyle(.quaternary.opacity(0.3)) :
                 AnyShapeStyle(self.color(of: line).opacity(0.13)),
         )
+    }
+
+    @ContentBuilder
+    private func code(_ line: FileDiff.Line?, tokens: [SyntaxToken]?) -> some View {
+        let text: Text = .init(self.text(of: line, tokens: tokens))
+
+        if self.isSelectable {
+            text.textSelection(.enabled)
+        } else {
+            text
+        }
     }
 
     private func text(of line: FileDiff.Line?, tokens: [SyntaxToken]?) -> AttributedString {
