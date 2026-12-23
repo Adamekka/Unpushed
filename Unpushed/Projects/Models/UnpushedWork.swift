@@ -35,6 +35,11 @@ nonisolated struct UnpushedWork: Identifiable {
         self.parts.flatMap(\.commits)
     }
 
+    /// The one with the newest commit comes first.
+    var threads: [T3Thread] {
+        self.parts.flatMap(\.threads).uniqued
+    }
+
     /// The parts with only the commits that match. Finds a thread's commits by its title too.
     func parts(matching search: String) -> [Part] {
         self.parts.compactMap { part in

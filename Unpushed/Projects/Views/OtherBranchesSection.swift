@@ -44,7 +44,7 @@ struct OtherBranchesSection: View {
                             }
                         } label: {
                             self.row(project.name, count: branches.reduce(0) { $0 + $1.commits.count })
-                                .projectContextMenu(project)
+                                .projectContextMenu(project, threads: [])
                         }
                         .selectionDisabled()
                     }

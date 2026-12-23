@@ -41,7 +41,7 @@ struct PushView: View {
         .navigationTitle(self.run.projectID.lastPathComponent)
         .toolbar {
             if let project: Project = self.project {
-                OpenInT3CodeButton(project: project)
+                OpenInT3CodeButton(project: project, threads: self.run.threads)
             }
         }
     }

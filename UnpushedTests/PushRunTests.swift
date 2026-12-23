@@ -135,6 +135,7 @@ struct PushRunTests {
             projectID: URL(filePath: "/Demo"),
             commitCount: 1,
             destination: .branch("main"),
+            threads: [],
         )
         run.expect(checks: checks)
         return run

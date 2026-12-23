@@ -47,7 +47,7 @@ struct WaitingSection: View {
                     ProjectProblemRow(project: project)
                 }
                 .padding(.top, 6)
-                .projectContextMenu(project)
+                .projectContextMenu(project, threads: project.unpushedThreads)
                 .selectionDisabled()
             }
             ForEach(waiting, id: \.work.id) { work, parts in

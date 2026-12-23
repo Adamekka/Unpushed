@@ -61,6 +61,8 @@ final class PushRun {
     let projectID: Project.ID
     let commitCount: Int
     let destination: Destination
+    /// The threads that made the commits. Empty for a release.
+    let threads: [T3Thread]
     private(set) var state: State = .running
     private(set) var checks: [Step] = []
     /// When the last check was done. Without checks the transfer starts right away.
@@ -70,10 +72,11 @@ final class PushRun {
     /// The part of the last line that has not ended yet.
     @ObservationIgnored private var unfinishedLine: Data = .init()
 
-    init(projectID: Project.ID, commitCount: Int, destination: Destination) {
+    init(projectID: Project.ID, commitCount: Int, destination: Destination, threads: [T3Thread]) {
         self.projectID = projectID
         self.commitCount = commitCount
         self.destination = destination
+        self.threads = threads
         self.uploadStartedAt = .now
     }
 

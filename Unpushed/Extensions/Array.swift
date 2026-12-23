@@ -4,6 +4,14 @@
 //  Copyright © 2026 Rivia Corp s.r.o.
 //
 
+nonisolated extension Array where Element: Hashable {
+    /// The first of each equal elements, in the same order.
+    var uniqued: [Element] {
+        var seen: Set<Element> = []
+        return self.filter { seen.insert($0).inserted }
+    }
+}
+
 nonisolated extension Array where Element: Sendable {
     /// Maps every element at the same time, at most `limit` at once, and keeps the order.
     @concurrent

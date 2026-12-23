@@ -426,8 +426,10 @@ struct ProjectStoreTests {
         await store.start()
         #expect(titles(store.waiting) == [["By first", "first"]])
         #expect(titles(store.inProgress) == [["By third", "third"], ["By second", "second"]])
+        #expect(store.projects[0].unpushedThreads.map(\.title) == ["By third", "By second", "By first"])
 
         store.push(store.waiting[0])
+        #expect(store.pushRuns.values.first?.threads.map(\.title) == ["By first"])
         try await self.wait { store.projects[0].activity == .idle }
         #expect(try await test.subjectOnGitHub(of: "main") == "first")
         #expect(store.waiting.isEmpty)
@@ -437,6 +439,24 @@ struct ProjectStoreTests {
         await store.refreshAfterActivation()
         #expect(titles(store.waiting) == [["By third", "third"], ["By second", "second"]])
         #expect(store.inProgress.isEmpty)
+    }
+
+    @Test
+    func `offers each thread once`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        for subject in ["first", "second", "third"] {
+            try await test.commit(subject)
+        }
+        let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
+            .init(uniqueKeysWithValues: commits.map { commit in
+                let title: String = commit.subject == "second" ? "Between" : "Around"
+                return (commit.id, [.init(testing: title, .completed, isSettled: false)])
+            })
+        }
+        await store.start()
+
+        #expect(store.waiting[0].parts.map { $0.threads.map(\.title) } == [["Around"], ["Between"], ["Around"]])
+        #expect(store.waiting[0].threads.map(\.title) == ["Around", "Between"])
     }
 
     @Test

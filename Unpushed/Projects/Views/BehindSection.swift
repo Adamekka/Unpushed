@@ -19,7 +19,7 @@ struct BehindSection: View {
         if !behind.isEmpty {
             Section("Behind GitHub") {
                 ForEach(behind, id: \.project.id) { project, snapshot in
-                    ProjectHeader(project: project, snapshot: snapshot) {
+                    ProjectHeader(project: project, snapshot: snapshot, threads: project.unpushedThreads) {
                         PullButton(project: project, snapshot: snapshot)
                     }
                 }

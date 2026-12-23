@@ -461,8 +461,8 @@ final class ProjectStore {
                 // A rebase checks out no branch until it ends, and then nothing counts as missing.
                 snapshot.checkout != .detached && snapshot.behindCount == 0
 
-            case let .push(commits, _):
-                !snapshot.waiting.contains(commits[0])
+            case let .push(work, _):
+                !snapshot.waiting.contains(work.commits[0])
 
             case let .release(environments):
                 if case let .used(current) = snapshot.environments {
@@ -574,8 +574,7 @@ final class ProjectStore {
     private enum Action {
         case prepareRelease
         case pull(ProjectSnapshot.LocalBranch, head: Commit.ID?)
-        /// Commits newest first, at least one.
-        case push([Commit], ProjectSnapshot.LocalBranch)
+        case push(UnpushedWork, ProjectSnapshot.LocalBranch)
         case release(Environments.Pair)
     }
 
@@ -600,7 +599,7 @@ final class ProjectStore {
             return
         }
 
-        self.perform(.push(work.commits, branch), on: work.project)
+        self.perform(.push(work, branch), on: work.project)
     }
 
     /// Reads staging and prod from GitHub again, then asks for confirmation.
@@ -626,6 +625,12 @@ final class ProjectStore {
         self.actions[project.id]?.cancel()
     }
 
+    /// Finds the threads of a commit that is not in the lists of unpushed work.
+    func threads(thatMade commit: Commit) async throws -> [T3Thread] {
+        try await self.readThreads([commit], self.loginEnvironment)[commit.id] ?? []
+    }
+
+    /// Opens an empty thread in the project.
     func openInT3Code(_ project: Project) {
         self.openT3Code { try await T3Code.open(project.id, environment: self.loginEnvironment) }
     }
@@ -678,11 +683,21 @@ final class ProjectStore {
             case .prepareRelease, .pull:
                 nil
 
-            case let .push(commits, branch):
-                PushRun(projectID: project.id, commitCount: commits.count, destination: .branch(branch.name))
+            case let .push(work, branch):
+                PushRun(
+                    projectID: project.id,
+                    commitCount: work.commits.count,
+                    destination: .branch(branch.name),
+                    threads: work.threads,
+                )
 
             case let .release(environments):
-                PushRun(projectID: project.id, commitCount: environments.unreleased.count, destination: .prod)
+                PushRun(
+                    projectID: project.id,
+                    commitCount: environments.unreleased.count,
+                    destination: .prod,
+                    threads: [],
+                )
         }
         if let run {
             self.pushRuns[project.id] = run
@@ -703,8 +718,8 @@ final class ProjectStore {
                     try await repository.pull(branch, head: head)
                     return nil
 
-                case let .push(commits, branch):
-                    try await repository.push(commits[0], of: branch, onOutput: onOutput)
+                case let .push(work, branch):
+                    try await repository.push(work.commits[0], of: branch, onOutput: onOutput)
                     return nil
 
                 case let .release(environments):
@@ -813,8 +828,8 @@ final class ProjectStore {
                 self.failedActions[project.id] = action
                 return failed(Problem(title: "Could not pull \(project.name)", error: failure))
 
-            case let .push(commits, localBranch):
-                commit = commits[0]
+            case let .push(work, localBranch):
+                commit = work.commits[0]
                 branch = localBranch.name
                 title = "Could not push \(project.name)"
 

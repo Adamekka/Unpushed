@@ -20,7 +20,7 @@ struct LibraryBranchView: View {
                         .textSelection(.enabled)
                 }
                 Spacer()
-                OpenInT3CodeButton(project: self.branch.project)
+                OpenInT3CodeButton(project: self.branch.project, threads: [])
             }
             HStack(spacing: 6) {
                 if self.branch.users.isEmpty {
@@ -68,6 +68,6 @@ struct LibraryBranchView: View {
                     )
             }
         }
-        .projectContextMenu(self.branch.project)
+        .projectContextMenu(self.branch.project, threads: [])
     }
 }

@@ -9,7 +9,9 @@ The app shows which T3 Code thread made each unpushed commit, and offers only fi
 - A commit no agent made is finished. It is listed without a thread. So is a commit whose thread was archived or deleted.
 - Pushing a commit also pushes everything below it. A finished commit on top of an unfinished one is therefore not ready either.
 - A status T3 Code adds in the future counts as not finished until the thread is settled.
-- A thread's title opens it in T3 Code.
+- A thread's title opens it in T3 Code. So does Open in T3, which asks which one when several threads made the commits.
+- Where no thread is known, the button says New T3 Thread and opens an empty one in the project. That is also the case for other branches and library branches, because the app does not look up their threads.
+- The page of a pushed commit finds its thread when it is opened.
 
 ## Finding the thread of a commit
 

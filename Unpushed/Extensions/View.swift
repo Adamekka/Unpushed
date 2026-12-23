@@ -14,9 +14,10 @@ extension View {
         }
     }
 
-    func projectContextMenu(_ project: Project) -> some View {
+    /// `threads` are the ones behind the row.
+    func projectContextMenu(_ project: Project, threads: [T3Thread]) -> some View {
         self.contextMenu {
-            OpenInT3CodeButton(project: project)
+            OpenInT3CodeButton(project: project, threads: threads)
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([project.id])
             }

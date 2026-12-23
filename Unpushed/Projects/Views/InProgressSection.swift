@@ -81,6 +81,6 @@ struct InProgressSection: View {
             }
         }
         .padding(.vertical, 2)
-        .projectContextMenu(project)
+        .projectContextMenu(project, threads: part.threads)
     }
 }

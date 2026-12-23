@@ -74,6 +74,11 @@ nonisolated struct Project: Identifiable {
         self.work { $0[..<$1] }
     }
 
+    /// The threads that made the unpushed commits, the one with the newest commit first.
+    var unpushedThreads: [T3Thread] {
+        [self.workInProgress, self.finishedWork].compactMap(\.self).flatMap(\.threads).uniqued
+    }
+
     /// `select` gets the parts, newest first, and the index of the first one that is finished with everything below it.
     private func work(select: ([UnpushedWork.Part], Int) -> ArraySlice<UnpushedWork.Part>) -> UnpushedWork? {
         guard let snapshot: ProjectSnapshot = self.snapshot else {

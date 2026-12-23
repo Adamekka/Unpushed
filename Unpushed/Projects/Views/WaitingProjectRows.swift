@@ -24,7 +24,7 @@ struct WaitingProjectRows: View {
         let hiddenCount: Int = self.isExpanded ? 0 : max(0, commits.count - Self.collapsedCount)
         let shown: Set<Commit> = .init(commits.dropLast(hiddenCount))
 
-        ProjectHeader(project: self.project, snapshot: self.work.snapshot) { self.action }
+        ProjectHeader(project: self.project, snapshot: self.work.snapshot, threads: self.work.threads) { self.action }
         ForEach(self.parts) { part in
             let commits: [Commit] = part.commits.filter(shown.contains)
             if !commits.isEmpty {

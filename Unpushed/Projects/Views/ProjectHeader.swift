@@ -11,6 +11,7 @@ struct ProjectHeader<Action: View>: View {
     @Environment(ProjectStore.self) private var store: ProjectStore
     let project: Project
     let snapshot: ProjectSnapshot
+    let threads: [T3Thread]
     /// Shown while nothing else is running in the project.
     @ContentBuilder let action: Action
 
@@ -27,7 +28,7 @@ struct ProjectHeader<Action: View>: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
-                    OpenInT3CodeButton(project: self.project)
+                    OpenInT3CodeButton(project: self.project, threads: self.threads)
                     switch self.project.activity {
                         case .finishing:
                             ProgressView()
@@ -66,7 +67,7 @@ struct ProjectHeader<Action: View>: View {
             ProjectProblemRow(project: self.project)
         }
         .padding(.top, 6)
-        .projectContextMenu(self.project)
+        .projectContextMenu(self.project, threads: self.threads)
         .selectionDisabled()
     }
 

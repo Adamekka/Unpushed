@@ -19,7 +19,7 @@ struct ProjectEnvironmentsView: View {
                 Text(self.project.name)
                     .font(.title3.weight(.semibold))
                 Spacer()
-                OpenInT3CodeButton(project: self.project)
+                OpenInT3CodeButton(project: self.project, threads: self.project.unpushedThreads)
                 ReleaseButton(project: self.project, environments: self.environments)
             }
             if self.environments.state == .blocked {
@@ -69,6 +69,6 @@ struct ProjectEnvironmentsView: View {
                 }
             }
         }
-        .projectContextMenu(self.project)
+        .projectContextMenu(self.project, threads: self.project.unpushedThreads)
     }
 }

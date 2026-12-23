@@ -13,10 +13,17 @@ struct CommitView: View {
         case loading
     }
 
+    private enum Threads {
+        case failed(Problem)
+        case found([T3Thread])
+        case loading
+    }
+
     @Environment(ProjectStore.self) private var store: ProjectStore
     let commit: Commit
     let projectID: Project.ID
     @State private var content: Content = .loading
+    @State private var threads: Threads = .loading
     /// Whether the commit was unpushed when it was opened.
     @State private var wasWaiting: Bool = false
 
@@ -47,21 +54,32 @@ struct CommitView: View {
         .navigationSubtitle(self.commit.shortID)
         .toolbar {
             if let project: Project = self.project {
-                OpenInT3CodeButton(project: project)
+                switch self.threads {
+                    case .failed:
+                        OpenInT3CodeButton(project: project, threads: [])
+
+                    case let .found(threads):
+                        OpenInT3CodeButton(project: project, threads: threads)
+
+                    case .loading:
+                        ProgressView()
+                            .controlSize(.small)
+                }
             }
         }
         .task(id: self.commit.id) { await self.load() }
+        .task(id: self.listedThreads) { await self.loadThreads() }
     }
 
     private var project: Project? {
         self.store.projects.first { $0.id == self.projectID }
     }
 
-    /// Empty once the commit is pushed.
-    private var threads: [T3Thread] {
+    /// The threads of an unpushed commit with their current status. `nil` for all other commits.
+    private var listedThreads: [T3Thread]? {
         [self.project?.finishedWork, self.project?.workInProgress]
             .compactMap { $0?.parts.first { $0.commits.contains(self.commit) }?.threads }
-            .first ?? []
+            .first
     }
 
     private var header: some View {
@@ -85,8 +103,17 @@ struct CommitView: View {
                         .foregroundStyle(.orange)
                 }
             }
-            ForEach(self.threads) { thread in
-                T3ThreadButton(thread: thread)
+            switch self.threads {
+                case let .failed(problem):
+                    ProblemButton(problem: problem)
+
+                case let .found(threads):
+                    ForEach(threads) { thread in
+                        T3ThreadButton(thread: thread)
+                    }
+
+                case .loading:
+                    EmptyView()
             }
             HStack(spacing: 12) {
                 Text(self.commit.author)
@@ -107,6 +134,21 @@ struct CommitView: View {
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func loadThreads() async {
+        if let listed: [T3Thread] = self.listedThreads {
+            self.threads = .found(listed)
+            return
+        }
+
+        do {
+            self.threads = try await .found(self.store.threads(thatMade: self.commit))
+        } catch is CancellationError {
+            // Another commit was selected.
+        } catch {
+            self.threads = .failed(Problem(title: "Could not find the thread of this commit", error: error))
+        }
     }
 
     private func load() async {
