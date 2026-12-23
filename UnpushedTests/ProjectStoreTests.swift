@@ -400,6 +400,60 @@ struct ProjectStoreTests {
         }
     }
 
+    // MARK: - Disabling
+
+    @Test
+    func `leaves out a disabled project until it is enabled again`() async throws {
+        let parent: TestDirectory = try .init()
+        for name in ["Alarm", "PlantCare"] {
+            let test: TestRepository = try await .init(name: name, in: parent)
+            try await test.commit("waiting")
+        }
+        let store: ProjectStore = await self.startedStore(parent)
+        let id: Project.ID = try #require(store.projects.first { $0.name == "Alarm" }?.id)
+        try FileManager.default.removeItem(at: parent.url.appending(path: "github.com/RiviaCorp/Alarm.git"))
+        await store.refreshEverything()
+        #expect(self.failedChecks(in: store) == ["Could not check Alarm on GitHub"])
+
+        store.setEnabled(false, id)
+        // The settings outlive the test.
+        defer { store.setEnabled(true, id) }
+        try await self.wait { store.projects.map(\.name) == ["PlantCare"] && self.isFetched(store) }
+        #expect(store.waiting.map(\.project.name) == ["PlantCare"])
+
+        let restarted: ProjectStore = await self.startedStore(parent)
+        #expect(restarted.projects.map(\.name) == ["PlantCare"])
+        #expect(restarted.disabled.contains(id))
+
+        store.setEnabled(true, id)
+        try await self.wait { store.waiting.count == 2 }
+        try await self.wait { self.failedChecks(in: store) == ["Could not check Alarm on GitHub"] }
+    }
+
+    @Test
+    func `enables several projects right after each other`() async throws {
+        let parent: TestDirectory = try .init()
+        let names: [String] = ["Alarm", "PlantCare", "Roomday"]
+        for name in names {
+            let test: TestRepository = try await .init(name: name, in: parent)
+            try await test.commit("waiting")
+        }
+        let store: ProjectStore = await self.startedStore(parent)
+        let ids: [Project.ID] = store.projects.map(\.id)
+        for id in ids {
+            store.setEnabled(false, id)
+        }
+        defer { ids.forEach { store.setEnabled(true, $0) } }
+        try await self.wait { store.projects.isEmpty && self.isFetched(store) }
+
+        for id in ids {
+            store.setEnabled(true, id)
+        }
+        try await self.wait { store.waiting.count == 3 }
+        try await self.wait { self.isFetched(store) }
+        #expect(Set(store.projects.map(\.name)) == Set(names))
+    }
+
     // MARK: - Threads
 
     @Test
@@ -622,6 +676,14 @@ struct ProjectStoreTests {
         let store: ProjectStore = .init(testing: parent.url) { TestRepository.environment } threads: { _ in [:] }
         await store.start()
         return store
+    }
+
+    private func isFetched(_ store: ProjectStore) -> Bool {
+        if case .fetched = store.fetchState {
+            true
+        } else {
+            false
+        }
     }
 
     private func failedChecks(in store: ProjectStore) -> [String] {

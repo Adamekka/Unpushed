@@ -28,5 +28,10 @@ struct UnpushedApp: App {
                 .keyboardShortcut("r")
             }
         }
+
+        Settings {
+            SettingsView()
+                .environment(self.store)
+        }
     }
 }

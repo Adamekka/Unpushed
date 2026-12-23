@@ -5,6 +5,7 @@
 //
 
 import AppKit
+import ObservableUserDefault
 import Observation
 import OSLog
 
@@ -36,6 +37,8 @@ final class ProjectStore {
     var releaseCandidate: ReleaseCandidate? = nil
     var t3CodeProblem: Problem? = nil
 
+    @ObservableUserDefault(.init(key: "disabledProjects", defaultValue: [], store: .standard))
+    @ObservationIgnored private var disabledAddresses: [String]
     @ObservationIgnored private let codeDirectory: URL
     @ObservationIgnored private let readLoginEnvironment: () async throws -> [String: String]
     @ObservationIgnored private let readThreads: ([Commit], [String: String]) async throws
@@ -252,6 +255,12 @@ final class ProjectStore {
             .compactMap { clones in clones.first { $0.project.name == $0.project.repository.name } ?? clones.first }
     }
 
+    /// Projects the user turned off. The app does not read, fetch or list them.
+    private(set) var disabled: Set<Project.ID> {
+        get { Set(self.disabledAddresses.compactMap(URL.init(string:))) }
+        set { self.disabledAddresses = newValue.map(\.absoluteString).sorted() }
+    }
+
     // MARK: - Loading
 
     /// Loads everything, then keeps checking GitHub and T3 Code until the task is cancelled.
@@ -326,7 +335,25 @@ final class ProjectStore {
             return
         }
 
-        await self.discoverAndRefresh(skipping: self.unrelatedClones.union(self.projects.map(\.id)))
+        await self.discoverAndRefresh(skipping: self.knownClones)
+    }
+
+    private var knownClones: Set<URL> {
+        self.unrelatedClones.union(self.projects.map(\.id))
+    }
+
+    func setEnabled(_ isEnabled: Bool, _ project: Project.ID) {
+        if isEnabled {
+            self.disabled.remove(project)
+        } else {
+            self.disabled.insert(project)
+        }
+        Task {
+            await self.discoverAndRefresh(skipping: self.knownClones)
+            // Checks a project that was turned on, and forgets why one that was turned off could not be checked.
+            self.isFullFetchRequested = true
+            await self.fetch()
+        }
     }
 
     private func discoverAndRefresh(skipping known: Set<URL>) async {
@@ -349,9 +376,11 @@ final class ProjectStore {
         // Reading all projects takes a few seconds, and an agent can commit in one that was read already. A new watcher
         // starts from here, so it reports that commit.
         let start: RepositoryWatcher.EventID = RepositoryWatcher.latestEvent
+        // Another discovery can add a project that is turned on while this one runs.
+        let skipped: Set<URL> = known.union(self.disabled)
         let discovery: GitRepository.Discovery = try await GitRepository.find(
             in: self.codeDirectory,
-            skipping: known,
+            skipping: skipped,
             git: Git(loginEnvironment: self.loginEnvironment),
         )
         let names: [URL: String] = .init(
@@ -359,9 +388,13 @@ final class ProjectStore {
         )
 
         func isCurrent(_ project: Project) -> Bool {
-            known.contains(project.id)
-                ? FileManager.default.fileExists(atPath: project.id.appending(path: ".git").path(percentEncoded: false))
-                : names[project.id] == project.repository.name
+            if self.disabled.contains(project.id) {
+                false
+            } else if skipped.contains(project.id) {
+                FileManager.default.fileExists(atPath: project.id.appending(path: ".git").path(percentEncoded: false))
+            } else {
+                names[project.id] == project.repository.name
+            }
         }
 
         let currentIDs: Set<Project.ID> = .init(self.projects.filter(isCurrent).map(\.id))
@@ -384,7 +417,7 @@ final class ProjectStore {
         let before: Set<Project.ID> = .init(self.projects.map(\.id))
         self.projects.removeAll { !isCurrent($0) }
         let kept: Set<Project.ID> = .init(self.projects.map(\.id))
-        self.projects += added.filter { !kept.contains($0.id) }
+        self.projects += added.filter { !kept.contains($0.id) && !self.disabled.contains($0.id) }
         self.unrelatedClones = self.unrelatedClones.intersection(known).union(discovery.unrelated)
 
         let after: Set<Project.ID> = .init(self.projects.map(\.id))
@@ -544,7 +577,7 @@ final class ProjectStore {
                 return
             }
 
-            for case let (project, error)? in failures ?? [] {
+            for case let (project, error)? in failures ?? [] where !self.disabled.contains(project.id) {
                 self.logger.error(
                     "Fetching \(project.name, privacy: .public) failed: \(String(describing: error), privacy: .public)",
                 )

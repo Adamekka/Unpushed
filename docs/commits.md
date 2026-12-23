@@ -4,7 +4,9 @@ An unpushed commit waits for the user. A pushed commit is settled.
 
 ## Projects
 
-- The app shows every clone directly inside `~/Coding` whose `origin` belongs to the RiviaCorp organization on GitHub. There is nothing to configure.
+- The app shows every clone directly inside `~/Coding` whose `origin` belongs to the RiviaCorp organization on GitHub. Nothing has to be added.
+- A project can be disabled in its context menu or in Settings, for example when it is dead. The app then does not read, check or list it anywhere, so its unpushed commits are not shown either. Settings lists every project and enables it again.
+- A project that is being pulled, pushed or released cannot be disabled.
 - New clones appear when the app becomes active or on Refresh. A clone whose remote changed is noticed on Refresh.
 - A clone that Git cannot read stays listed at the top with the reason, because it may have something waiting.
 - Linked worktrees are not separate projects. Their branches appear under the repository they belong to.
@@ -13,7 +15,7 @@ An unpushed commit waits for the user. A pushed commit is settled.
 
 - Lists the commits of the checked-out branch that are missing from its branch on GitHub and belong to [finished work](t3-threads.md#finished-work). Projects with the newest commits come first.
 - A branch is compared with the branch of the same name on GitHub, or with everything on GitHub when there is none.
-- "Everything is pushed" appears only when every project could be read and nothing is in progress. With work in progress it says "Nothing is waiting".
+- "Everything is pushed" appears only when every enabled project could be read and nothing is in progress. With work in progress it says "Nothing is waiting".
 - Searching for a thread's title finds its commits.
 - Uncommitted files are only counted. The app cannot commit, stage or discard.
 
@@ -74,6 +76,7 @@ An unpushed commit waits for the user. A pushed commit is settled.
 
 ## Known gaps
 
+- A disabled project does not count as a user of a library branch.
 - Pre-push hooks check the project's folder, which also has the work in progress on top of the pushed commits. Unfinished work can therefore fail the push of finished commits, or hide that they fail on their own.
 - When a push hook runs its checks in parallel, only the one that started last is shown as running.
 - When an agent amends a commit while a pre-push hook is running, the listed commit is still pushed. Checking again after the hook is not possible, because Git itself continues with the push.

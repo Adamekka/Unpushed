@@ -27,8 +27,9 @@ struct ProjectList: View {
             }
             if !self.store.unreadable.isEmpty {
                 Section("Could not read") {
-                    ForEach(self.store.unreadable, id: \.project.id) { _, problem in
+                    ForEach(self.store.unreadable, id: \.project.id) { project, problem in
                         ProblemButton(problem: problem)
+                            .projectContextMenu(project, threads: [])
                     }
                 }
             }

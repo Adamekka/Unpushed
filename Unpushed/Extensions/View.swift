@@ -22,6 +22,8 @@ extension View {
                 NSWorkspace.shared.activateFileViewerSelecting([project.id])
             }
             Link("Open on GitHub", destination: Organization.page(ofRepository: project.repository.name))
+            Divider()
+            DisableProjectButton(project: project)
         }
     }
 }
