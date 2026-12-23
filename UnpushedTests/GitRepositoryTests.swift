@@ -631,6 +631,23 @@ struct GitRepositoryTests {
         #expect(details.files.first { $0.path == "binary" }?.content == .binary)
     }
 
+    @Test
+    func `colors a line by what starts far above it`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        let start: [String] = ["let text = \"\"\""] + (1 ... 20).map { "line \($0)" }
+        for (subject, lines) in [("first", start), ("second", start + ["for"])] {
+            try test.write((lines + ["\"\"\"", ""]).joined(separator: "\n"), to: "a.swift")
+            try await test.run("add", "--all")
+            try await test.run("commit", "--message", subject)
+        }
+
+        let commit: Commit = try #require(try await test.repository.snapshot().waiting.first)
+        let colors: SyntaxColors = try #require(try await test.repository.details(of: commit).colors[0])
+        #expect(colors.new[22] == [SyntaxToken(text: "for", kind: .string)])
+        // Only the lines in the diff are kept.
+        #expect(colors.old.keys.sorted() == [19, 20, 21, 22])
+    }
+
     // MARK: - Discovery
 
     @Test(arguments: [

@@ -27,10 +27,12 @@ struct FileDiffView: View {
     private static let largestExpandedDiff: Int = 1000
 
     let file: FileDiff
+    let colors: SyntaxColors?
     @State private var isExpanded: Bool
 
-    init(file: FileDiff) {
+    init(file: FileDiff, colors: SyntaxColors?) {
         self.file = file
+        self.colors = colors
         self._isExpanded = State(initialValue: file.addedCount + file.removedCount <= Self.largestExpandedDiff)
     }
 
@@ -58,7 +60,7 @@ struct FileDiffView: View {
                                         .background(.quaternary.opacity(0.4))
 
                                 case let .lines(row, _):
-                                    DiffRowView(row: row, change: self.file.change)
+                                    DiffRowView(row: row, change: self.file.change, colors: self.colors)
                             }
                         }
                 }

@@ -39,7 +39,7 @@ struct CommitView: View {
 
                     case let .loaded(details):
                         ForEach(details.files) { file in
-                            FileDiffView(file: file)
+                            FileDiffView(file: file, colors: details.colors[file.id])
                         }
 
                     case .loading:

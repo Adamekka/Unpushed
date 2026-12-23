@@ -73,11 +73,14 @@ An unpushed commit waits for the user. A pushed commit is settled.
 - When an agent amends the commit on screen, its page says that it was replaced, because Push sends the new one.
 - A commit shows its message and changed files. A merge shows what it changed on the branch it was merged into.
 - The file before the commit is on the left and the file after it on the right. Changed lines are next to the ones they replace. New and deleted files have only one side, so it gets the whole width.
+- Code has the colors of Xcode's default themes. The app knows the languages of the organization's repositories and shows all other files without colors.
 - Files with more than 1,000 changed lines start collapsed. A commit with a patch over 20 MB is not shown.
 
 ## Known gaps
 
 - A disabled project does not count as a user of a library branch.
+- Colors come from simple rules for each language, not from a compiler. Rare syntax, such as a regular expression with a quote in it, can get wrong colors. In JavaScript, a property named after a keyword, such as `type` in `{ type: 1 }`, looks like that keyword.
+- When the changed files of a commit have over 5 MB together, the colors depend only on the lines in the diff. A part that starts inside a long string or comment can then get wrong colors.
 - Pre-push hooks check the project's folder, which also has the work in progress on top of the pushed commits. Unfinished work can therefore fail the push of finished commits, or hide that they fail on their own.
 - When a push hook runs its checks in parallel, only the one that started last is shown as running.
 - When an agent amends a commit while a pre-push hook is running, the listed commit is still pushed. Checking again after the hook is not possible, because Git itself continues with the push.

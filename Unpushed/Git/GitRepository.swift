@@ -26,6 +26,8 @@ nonisolated struct GitRepository {
 
     /// A bigger patch takes gigabytes of memory once split into lines.
     private static let largestPatch: Int = 20_000_000
+    /// All lines of the changed files. Reading more of them only for their colors takes seconds.
+    private static let largestCompletePatch: Int = 5_000_000
     private static let localTimeLimit: ProcessRunner.TimeLimit = .seconds(30)
     private static let logFormat: [String] = ["-z", "--no-show-signature", "--format=%S%n%H%n%an%n%at%n%ct%n%s"]
 
@@ -154,7 +156,32 @@ nonisolated struct GitRepository {
     @concurrent
     func details(of commit: Commit) async throws -> CommitDetails {
         async let body: Data = self.read(["show", "--no-patch", "--no-show-signature", "--format=%b", commit.id])
-        async let patch: Data = self.read([
+        async let shownPatch: Data = self.patch(of: commit, contextLines: 3)
+        // More lines than any file has. A comment or a string can start far above the lines that are shown.
+        async let completePatch: Data = self.patch(of: commit, contextLines: 100_000_000)
+
+        guard try await shownPatch.count <= Self.largestPatch else {
+            throw TooLarge()
+        }
+
+        let files: [FileDiff] = try await DiffParser.parse(shownPatch)
+        let completeFiles: [FileDiff] = try await completePatch.count <= Self.largestCompletePatch
+            ? DiffParser.parse(completePatch)
+            : files
+        let colors: [SyntaxColors?] = try await Array(zip(files, completeFiles))
+            .concurrentMap(limit: 4) { file, complete in
+                SyntaxColors(of: file, complete: complete)
+            }
+        return try await CommitDetails(
+            body: String(gitOutput: body).trimmingCharacters(in: .whitespacesAndNewlines),
+            files: files,
+            colors: [FileDiff.ID: SyntaxColors?](uniqueKeysWithValues: zip(files.map(\.id), colors))
+                .compactMapValues(\.self),
+        )
+    }
+
+    private func patch(of commit: Commit, contextLines: Int) async throws -> Data {
+        try await self.read([
             // Keeps accented file names readable.
             "-c", "core.quotePath=false",
             // Personal settings can drop the space that marks an unchanged empty line, and there is no option for it.
@@ -164,18 +191,9 @@ nonisolated struct GitRepository {
             "--diff-merges=first-parent",
             // Personal Git settings can change each of these, and the parser depends on them.
             "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
-            "--submodule=short", "--unified=3", "--inter-hunk-context=0",
+            "--submodule=short", "--unified=\(contextLines)", "--inter-hunk-context=0",
             commit.id,
         ])
-
-        guard try await patch.count <= Self.largestPatch else {
-            throw TooLarge()
-        }
-
-        return try await CommitDetails(
-            body: String(gitOutput: body).trimmingCharacters(in: .whitespacesAndNewlines),
-            files: DiffParser.parse(patch),
-        )
     }
 
     // MARK: - Network
