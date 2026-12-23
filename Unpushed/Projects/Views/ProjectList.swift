@@ -33,6 +33,7 @@ struct ProjectList: View {
                 }
             }
             WaitingSection(search: self.search)
+            InProgressSection(search: self.search)
             OtherBranchesSection(search: self.search)
             SettledSection(search: self.search)
         }
@@ -46,7 +47,7 @@ struct ProjectList: View {
     }
 }
 
-extension Commit {
+nonisolated extension Commit {
     /// Matches everything when the search is empty.
     func matches(_ search: String, in project: Project) -> Bool {
         search.isEmpty

@@ -32,6 +32,9 @@ nonisolated struct Problem: Hashable, Identifiable {
             case let failure as T3Code.Failure:
                 failure.output
 
+            case let failure as T3Database.Failure:
+                failure.reason
+
             case is ProcessRunner.TimedOut:
                 "It took too long to answer."
 

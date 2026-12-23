@@ -57,6 +57,13 @@ struct CommitView: View {
         self.store.projects.first { $0.id == self.projectID }
     }
 
+    /// Empty once the commit is pushed.
+    private var threads: [T3Thread] {
+        [self.project?.finishedWork, self.project?.workInProgress]
+            .compactMap { $0?.parts.first { $0.commits.contains(self.commit) }?.threads }
+            .first ?? []
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(self.commit.subject)
@@ -77,6 +84,9 @@ struct CommitView: View {
                     Label("Replaced or moved since you opened it", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
+            }
+            ForEach(self.threads) { thread in
+                T3ThreadButton(thread: thread)
             }
             HStack(spacing: 12) {
                 Text(self.commit.author)

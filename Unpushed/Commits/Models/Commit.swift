@@ -10,6 +10,8 @@ nonisolated struct Commit: Hashable, Identifiable {
     /// The full SHA.
     let id: String
     let author: String
+    /// When its changes were first committed. Amending and rebasing keep it.
+    let authorDate: Date
     let date: Date
     let subject: String
 

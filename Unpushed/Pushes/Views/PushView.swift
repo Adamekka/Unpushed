@@ -106,13 +106,12 @@ struct PushView: View {
                     // A release needs its confirmation again.
                     if
                         case let .branch(name) = self.run.destination,
-                        let snapshot: ProjectSnapshot = project.snapshot,
-                        case let .ready(branch) = snapshot.pushState,
+                        let work: UnpushedWork = project.finishedWork,
+                        case let .ready(branch) = work.snapshot.pushState,
                         // Someone can check out another branch while this page is open.
-                        branch.name == name,
-                        !snapshot.waiting.isEmpty
+                        branch.name == name
                     {
-                        Button("Push \(snapshot.waiting.count) Again") { self.store.push(project, snapshot) }
+                        Button("Push \(work.commits.count) Again") { self.store.push(work) }
                             .buttonStyle(.borderedProminent)
                     }
 

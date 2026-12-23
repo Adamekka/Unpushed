@@ -1,7 +1,7 @@
 # Git access
 
 - The app runs the `git` command found in the login shell's `PATH`, with that shell's environment. Hooks and credentials then work as they do in a terminal. If the shell's environment cannot be read, the app stops with an explanation.
-- The app is not sandboxed, because it runs Git, hooks and T3 Code's command-line tool in `~/Coding`.
+- The app is not sandboxed, because it runs Git, hooks and T3 Code's command-line tool in `~/Coding`, and reads T3 Code's database.
 - Reading never takes Git's optional locks, so it does not get in an agent's way.
 - Changes to commits, branches and the index appear about a second after they happen. Edited files are counted again when the app becomes active.
 

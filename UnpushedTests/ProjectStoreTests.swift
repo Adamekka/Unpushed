@@ -22,13 +22,13 @@ struct ProjectStoreTests {
             """)
         let store: ProjectStore = await self.startedStore(test.parent)
 
-        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        store.push(store.waiting[0])
         try await self.wait { FileManager.default.fileExists(atPath: started.path(percentEncoded: false)) }
         store.stop(store.projects[0])
         try await self.wait { store.projects[0].activity == .idle }
 
         #expect(store.projects[0].problem == nil)
-        #expect(store.waiting.map { $0.snapshot.waiting.map(\.subject) } == [["waiting"]])
+        #expect(store.waiting.map { $0.commits.map(\.subject) } == [["waiting"]])
     }
 
     @Test
@@ -38,7 +38,7 @@ struct ProjectStoreTests {
         try test.writeHook("pre-push", in: test.directory.appending(path: ".git"), "echo 'tests failed'; exit 1")
         let store: ProjectStore = await self.startedStore(test.parent)
 
-        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        store.push(store.waiting[0])
         try await self.wait { store.projects[0].activity == .idle }
 
         #expect(store.projects[0].problem?.details.contains("tests failed") == true)
@@ -46,7 +46,7 @@ struct ProjectStoreTests {
 
         store.dismissProblem(of: store.projects[0])
         #expect(store.projects[0].problem == nil)
-        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        store.push(store.waiting[0])
         try await self.wait { store.projects[0].activity == .idle }
         #expect(store.projects[0].problem != nil)
 
@@ -68,7 +68,7 @@ struct ProjectStoreTests {
             """)
         let store: ProjectStore = await self.startedStore(test.parent)
 
-        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        store.push(store.waiting[0])
         try await self.wait { FileManager.default.fileExists(atPath: started.path(percentEncoded: false)) }
         try FileManager.default.removeItem(at: test.gitHub)
         store.stop(store.projects[0])
@@ -104,7 +104,7 @@ struct ProjectStoreTests {
         try await test.commit("waiting")
         let store: ProjectStore = await self.startedStore(test.parent)
 
-        try store.push(store.projects[0], #require(store.projects[0].snapshot))
+        store.push(store.waiting[0])
         let run: PushRun = try #require(store.pushRuns.values.first)
         #expect(store.selection == .push(run))
         try await self.wait { run.latestLine == "compiling" }
@@ -293,7 +293,7 @@ struct ProjectStoreTests {
             }
 
             return TestRepository.environment
-        }
+        } threads: { _ in [:] }
         await store.start()
         #expect(store.projects.isEmpty)
 
@@ -331,11 +331,121 @@ struct ProjectStoreTests {
 
         let store: ProjectStore = .init(testing: parent.url) {
             TestRepository.environment.merging(["PATH": "\(tools.path(percentEncoded: false)):\(path)"]) { $1 }
-        }
+        } threads: { _ in [:] }
         await store.start()
         try await self.wait {
-            store.waiting.contains { $0.snapshot.waiting[0].subject == "meanwhile" }
+            store.waiting.contains { $0.commits[0].subject == "meanwhile" }
         }
+    }
+
+    // MARK: - Threads
+
+    @Test
+    func `pushes finished work without the unfinished work on top of it`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        for subject in ["first", "second", "third"] {
+            try await test.commit(subject)
+        }
+        var isSecondSettled: Bool = false
+        let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
+            .init(uniqueKeysWithValues: commits.map { commit in
+                let isSecond: Bool = commit.subject == "second"
+                let thread: T3Thread = .init(
+                    testing: "By \(commit.subject)",
+                    isSecond ? .failed : .completed,
+                    isSettled: isSecond && isSecondSettled,
+                )
+                return (commit.id, [thread])
+            })
+        }
+        func titles(_ work: [UnpushedWork]) -> [[String]] {
+            work.flatMap(\.parts).map { $0.threads.map(\.title) + $0.commits.map(\.subject) }
+        }
+        await store.start()
+        #expect(titles(store.waiting) == [["By first", "first"]])
+        #expect(titles(store.inProgress) == [["By third", "third"], ["By second", "second"]])
+
+        store.push(store.waiting[0])
+        try await self.wait { store.projects[0].activity == .idle }
+        #expect(try await test.subjectOnGitHub(of: "main") == "first")
+        #expect(store.waiting.isEmpty)
+        #expect(titles(store.inProgress) == [["By third", "third"], ["By second", "second"]])
+
+        isSecondSettled = true
+        await store.refreshAfterActivation()
+        #expect(titles(store.waiting) == [["By third", "third"], ["By second", "second"]])
+        #expect(store.inProgress.isEmpty)
+    }
+
+    @Test
+    func `keeps the way back to a push whose thread continued`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("waiting")
+        let started: URL = test.parent.url.appending(path: "started")
+        let finish: URL = test.parent.url.appending(path: "finish")
+        try test.writeHook("pre-push", in: test.directory.appending(path: ".git"), """
+            touch '\(started.path(percentEncoded: false))'
+            while [ ! -e '\(finish.path(percentEncoded: false))' ]; do sleep 0.05; done
+            exit 1
+            """)
+        var status: T3Thread.Status = .completed
+        let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
+            let thread: T3Thread = .init(testing: "Thread", status, isSettled: false)
+            return .init(uniqueKeysWithValues: commits.map { ($0.id, [thread]) })
+        }
+        await store.start()
+        #expect(store.pushesOfUnfinishedWork.isEmpty)
+
+        store.push(store.waiting[0])
+        try await self.wait { FileManager.default.fileExists(atPath: started.path(percentEncoded: false)) }
+        #expect(store.pushesOfUnfinishedWork.isEmpty)
+        status = .running
+        await store.refreshAfterActivation()
+        #expect(store.waiting.isEmpty)
+        #expect(store.pushesOfUnfinishedWork.map(\.name) == ["PlantCare"])
+
+        #expect(FileManager.default.createFile(atPath: finish.path(percentEncoded: false), contents: nil))
+        try await self.wait { store.projects[0].activity == .idle }
+        #expect(store.pushesOfUnfinishedWork.map(\.name) == ["PlantCare"])
+
+        store.dismissProblem(of: store.projects[0])
+        #expect(store.pushesOfUnfinishedWork.isEmpty)
+    }
+
+    @Test
+    func `opens before the threads are known`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("waiting")
+        let (answers, answer): (AsyncStream<Void>, AsyncStream<Void>.Continuation) = AsyncStream.makeStream()
+        let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { _ in
+            for await _ in answers {
+                break
+            }
+            return [:]
+        }
+        let start: Task<Void, Never> = .init { await store.start() }
+        try await self.wait { store.isReadingThreads }
+        // It could belong to an agent that is still working.
+        #expect(store.waiting.isEmpty)
+        #expect(store.inProgress.isEmpty)
+
+        answer.yield()
+        answer.finish()
+        await start.value
+        #expect(!store.isReadingThreads)
+        #expect(store.waiting.map { $0.commits.map(\.subject) } == [["waiting"]])
+    }
+
+    @Test
+    func `lists everything when T3 Code does not answer`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("waiting")
+        let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { _ in
+            throw T3Code.Failure(output: "No running T3 Code server")
+        }
+        await store.start()
+        #expect(store.waiting.map { $0.commits.map(\.subject) } == [["waiting"]])
+        #expect(store.threadsProblem?.details == "No running T3 Code server")
     }
 
     // MARK: - Libraries
@@ -427,7 +537,7 @@ struct ProjectStoreTests {
     // MARK: - Helpers
 
     private func startedStore(_ parent: TestDirectory) async -> ProjectStore {
-        let store: ProjectStore = .init(testing: parent.url) { TestRepository.environment }
+        let store: ProjectStore = .init(testing: parent.url) { TestRepository.environment } threads: { _ in [:] }
         await store.start()
         return store
     }

@@ -11,21 +11,55 @@ struct WaitingSection: View {
     let search: String
 
     var body: some View {
-        let waiting: [(project: Project, snapshot: ProjectSnapshot)] = self.store.waiting.filter { project, snapshot in
-            snapshot.waiting.contains { $0.matches(self.search, in: project) }
+        let waiting: [(work: UnpushedWork, parts: [UnpushedWork.Part])] = self.store.waiting.compactMap { work in
+            let parts: [UnpushedWork.Part] = work.parts(matching: self.search)
+            return parts.isEmpty ? nil : (work, parts)
+        }
+        let pushes: [Project] = self.store.pushesOfUnfinishedWork.filter { project in
+            self.search.isEmpty || project.name.localizedStandardContains(self.search)
         }
 
         Section {
-            // A project that could not be read may still have something waiting.
-            if waiting.isEmpty, self.search.isEmpty, self.store.unreadable.isEmpty {
-                Label("Everything is pushed", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+            if let problem: Problem = self.store.threadsProblem {
+                ProblemButton(problem: problem)
             }
-            ForEach(waiting, id: \.project.id) { project, snapshot in
-                WaitingProjectRows(project: project, snapshot: snapshot, search: self.search)
+            if self.store.isReadingThreads {
+                HStack {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Checking T3 threads")
+                        .foregroundStyle(.secondary)
+                }
+            } else if waiting.isEmpty, pushes.isEmpty, self.search.isEmpty, self.store.unreadable.isEmpty {
+                // A project that could not be read may still have something waiting.
+                Label(
+                    self.store.inProgress.isEmpty ? "Everything is pushed" : "Nothing is waiting",
+                    systemImage: "checkmark.circle.fill",
+                )
+                .foregroundStyle(.green)
+            }
+            ForEach(pushes) { project in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(project.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    PushProgressRow(project: project)
+                    ProjectProblemRow(project: project)
+                }
+                .padding(.top, 6)
+                .projectContextMenu(project)
+                .selectionDisabled()
+            }
+            ForEach(waiting, id: \.work.id) { work, parts in
+                WaitingProjectRows(work: work, parts: parts)
             }
         } header: {
-            SectionHeader(title: "Waiting", count: waiting.reduce(0) { $0 + $1.snapshot.waiting.count })
+            if self.store.isReadingThreads {
+                // Some of the commits are not counted yet.
+                Text("Waiting")
+            } else {
+                SectionHeader(title: "Waiting", count: waiting.reduce(0) { $0 + $1.work.commits.count })
+            }
         }
     }
 }

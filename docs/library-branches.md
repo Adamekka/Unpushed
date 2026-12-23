@@ -7,3 +7,7 @@ Agents extend CoreUtils and BackendUtils on a new branch, push it, and point pro
 - A merged branch stays listed while a project still uses it, because that project can go back to main.
 - A used branch that is neither on this Mac nor on GitHub is shown as not found. It is usually deleted after a merge, but the app cannot tell.
 - Waiting projects and releases that depend on a library branch say so.
+
+## Known gaps
+
+- A waiting project names the library branches of its newest commit, even when that commit is still [in progress](commits.md#in-progress) and Push would leave it out.

@@ -22,7 +22,7 @@ nonisolated struct GitRepository {
     /// A bigger patch takes gigabytes of memory once split into lines.
     private static let largestPatch: Int = 20_000_000
     private static let localTimeLimit: ProcessRunner.TimeLimit = .seconds(30)
-    private static let logFormat: [String] = ["-z", "--no-show-signature", "--format=%S%n%H%n%an%n%ct%n%s"]
+    private static let logFormat: [String] = ["-z", "--no-show-signature", "--format=%S%n%H%n%an%n%at%n%ct%n%s"]
 
     let directory: URL
     /// The name on GitHub. A second clone has a different folder name.
@@ -529,9 +529,13 @@ nonisolated struct GitRepository {
         let output: Data = try await self.read(["log"] + Self.logFormat + revisions + ["--"])
         return try output.split(separator: 0).map { entry in
             let fields: [String] = String(gitOutput: entry)
-                .split(separator: "\n", maxSplits: 4, omittingEmptySubsequences: false)
+                .split(separator: "\n", maxSplits: 5, omittingEmptySubsequences: false)
                 .map(String.init)
-            guard fields.count == 5, let seconds: TimeInterval = .init(fields[3]) else {
+            guard
+                fields.count == 6,
+                let authorSeconds: TimeInterval = .init(fields[3]),
+                let seconds: TimeInterval = .init(fields[4]) else
+            {
                 throw GitFailure(command: "git log", output: "Git printed an entry the app cannot read.")
             }
 
@@ -540,8 +544,9 @@ nonisolated struct GitRepository {
                 Commit(
                     id: fields[1],
                     author: fields[2],
+                    authorDate: Date(timeIntervalSince1970: authorSeconds),
                     date: Date(timeIntervalSince1970: seconds),
-                    subject: fields[4],
+                    subject: fields[5],
                 ),
             )
         }

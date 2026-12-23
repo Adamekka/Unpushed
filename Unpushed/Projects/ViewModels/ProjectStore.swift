@@ -4,7 +4,7 @@
 //  Copyright © 2026 Rivia Corp s.r.o.
 //
 
-import Foundation
+import AppKit
 import Observation
 import OSLog
 
@@ -24,6 +24,7 @@ final class ProjectStore {
     }
 
     private static let fetchInterval: Duration = .seconds(600)
+    private static let threadInterval: Duration = .seconds(60)
 
     private(set) var phase: Phase = .starting
     private(set) var projects: [Project] = []
@@ -37,6 +38,8 @@ final class ProjectStore {
 
     @ObservationIgnored private let codeDirectory: URL
     @ObservationIgnored private let readLoginEnvironment: () async throws -> [String: String]
+    @ObservationIgnored private let readThreads: ([Commit], [String: String]) async throws
+        -> [Commit.ID: [T3Thread]]
     @ObservationIgnored private let logger: Logger = .init(subsystem: "com.adamekka.Unpushed", category: "projects")
     @ObservationIgnored private var loginEnvironment: [String: String] = [:]
     @ObservationIgnored private var unrelatedClones: Set<URL> = []
@@ -55,15 +58,70 @@ final class ProjectStore {
     init() {
         self.codeDirectory = Organization.codeDirectory
         self.readLoginEnvironment = LoginShell.environment
+        self.readThreads = T3Code.threads(thatMade:environment:)
     }
 
     // MARK: - Lists
 
-    /// Projects with unpushed commits, the most recently changed first.
-    var waiting: [(project: Project, snapshot: ProjectSnapshot)] {
-        self.loaded
-            .filter { !$0.snapshot.waiting.isEmpty }
-            .sorted { $0.snapshot.waiting[0].date > $1.snapshot.waiting[0].date }
+    /// Unpushed commits that are ready to be read and pushed, the most recently changed project first.
+    var waiting: [UnpushedWork] {
+        self.projects
+            .compactMap(\.finishedWork)
+            .sorted { $0.commits[0].date > $1.commits[0].date }
+    }
+
+    /// Unpushed commits agents are still working on, the most recently changed project first.
+    var inProgress: [UnpushedWork] {
+        self.projects
+            .compactMap(\.workInProgress)
+            .sorted { $0.commits[0].date > $1.commits[0].date }
+    }
+
+    /// Projects whose thread continued during a push or after it failed, so none of their work is waiting anymore.
+    var pushesOfUnfinishedWork: [Project] {
+        self.projects.filter { project in
+            guard
+                project.finishedWork == nil,
+                let run: PushRun = self.pushRuns[project.id],
+                // The page of staging and prod leads back to releases.
+                case .branch = run.destination else
+            {
+                return false
+            }
+
+            return switch run.state {
+                case let .failed(problem):
+                    // The project gets the problem a moment later.
+                    project.problem == problem || project.activity == .finishing
+
+                case .running:
+                    true
+
+                case .stopped, .succeeded:
+                    false
+            }
+        }
+    }
+
+    /// Whether some unpushed commits are not listed yet.
+    var isReadingThreads: Bool {
+        self.projects.contains(where: \.isReadingThreads)
+    }
+
+    /// Why finished work cannot be told from unfinished. All projects ask the same T3 Code, so one reason is enough.
+    var threadsProblem: Problem? {
+        self.projects
+            .lazy
+            .compactMap { project in
+                switch project.threads {
+                    case .known, .reading:
+                        nil
+
+                    case let .unknown(problem):
+                        problem
+                }
+            }
+            .first
     }
 
     /// Projects with staging and prod branches.
@@ -185,11 +243,23 @@ final class ProjectStore {
 
     // MARK: - Loading
 
-    /// Loads everything, then keeps checking GitHub until the task is cancelled.
+    /// Loads everything, then keeps checking GitHub and T3 Code until the task is cancelled.
     func run() async {
         await self.start()
+        async let threads: Void = self.keepReadingThreads()
         while await (try? Task.sleep(for: Self.fetchInterval)) != nil {
             await self.fetch()
+        }
+        await threads
+    }
+
+    /// T3 Code does not tell when an agent finishes.
+    private func keepReadingThreads() async {
+        while await (try? Task.sleep(for: Self.threadInterval)) != nil {
+            // T3 Code works a third of a second for each project. A hidden window catches up when it is activated.
+            if NSApplication.shared.occlusionState.contains(.visible) {
+                await self.refreshUnpushed()
+            }
         }
     }
 
@@ -207,7 +277,9 @@ final class ProjectStore {
             return
         }
 
+        async let threads: Void = self.readNewThreads()
         await self.fetch()
+        await threads
     }
 
     /// Looks at every clone again and asks GitHub for new commits in every project.
@@ -238,6 +310,8 @@ final class ProjectStore {
             let lastFullRefresh: ContinuousClock.Instant = self.lastFullRefresh,
             lastFullRefresh.duration(to: .now) < .seconds(30)
         {
+            // The user often comes from T3 Code, where a thread has just finished.
+            await self.refreshUnpushed()
             return
         }
 
@@ -249,6 +323,7 @@ final class ProjectStore {
             let existing: Set<Project.ID> = .init(self.projects.map(\.id))
             try await self.discover(skipping: known)
             await self.refresh(existing)
+            await self.readNewThreads()
         } catch is CancellationError {
             // The window closed.
         } catch {
@@ -281,7 +356,18 @@ final class ProjectStore {
         let currentIDs: Set<Project.ID> = .init(self.projects.filter(isCurrent).map(\.id))
         let added: [Project] = try await discovery.repositories
             .filter { !currentIDs.contains($0.directory) }
-            .concurrentMap(limit: 6) { try await Project(repository: $0, state: Self.load($0)) }
+            .concurrentMap(limit: 6) { repository in
+                let state: Project.State = try await Self.readState(of: repository)
+                let isPushed: Bool = switch state {
+                    case let .loaded(snapshot):
+                        snapshot.waiting.isEmpty
+
+                    case .unreadable:
+                        true
+                }
+                // Finding the threads can take many seconds, and the other lists do not have to wait for them.
+                return Project(repository: repository, state: state, threads: isPushed ? .known([:]) : .reading)
+            }
 
         // Another discovery can have finished while this one loaded.
         let before: Set<Project.ID> = .init(self.projects.map(\.id))
@@ -299,6 +385,16 @@ final class ProjectStore {
                 }
             }
         }
+    }
+
+    /// Completes the projects that `discover` just added.
+    private func readNewThreads() async {
+        await self.refresh(Set(self.projects.filter(\.isReadingThreads).map(\.id)))
+    }
+
+    /// Reads the projects again whose lists depend on their threads.
+    private func refreshUnpushed() async {
+        await self.refresh(Set(self.loaded.filter { !$0.snapshot.waiting.isEmpty }.map(\.project.id)))
     }
 
     private func refresh(_ ids: Set<Project.ID>) async {
@@ -321,12 +417,15 @@ final class ProjectStore {
                 self.changedWhileRefreshing.remove(id)
                 guard
                     let repository: GitRepository = self.projects.first(where: { $0.id == id })?.repository,
-                    let state: Project.State = try? await Self.load(repository) else
+                    let (state, threads): (Project.State, Project.Threads) = try? await self.load(repository) else
                 {
                     return
                 }
 
-                self.update(id) { $0.state = state }
+                self.update(id) {
+                    $0.state = state
+                    $0.threads = threads
+                }
                 self.dropOutdatedProblem(of: id)
             } while self.changedWhileRefreshing.contains(id)
         }
@@ -363,8 +462,29 @@ final class ProjectStore {
         }
     }
 
-    /// Throws only when cancelled, because that says nothing about the repository.
-    private nonisolated static func load(_ repository: GitRepository) async throws -> Project.State {
+    /// Reads the commits and the threads together, so work in progress never shows up as finished in between. Throws
+    /// only when cancelled, because that says nothing about the project.
+    private func load(_ repository: GitRepository) async throws -> (Project.State, Project.Threads) {
+        let state: Project.State = try await Self.readState(of: repository)
+        guard case let .loaded(snapshot) = state, !snapshot.waiting.isEmpty else {
+            return (state, .known([:]))
+        }
+
+        do {
+            return try await (state, .known(self.readThreads(snapshot.waiting, self.loginEnvironment)))
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            self.logger.error("Reading threads failed: \(String(describing: error), privacy: .public)")
+            let problem: Problem = .init(
+                title: "Could not read T3 threads, so unfinished work is listed too",
+                error: error,
+            )
+            return (state, .unknown(problem))
+        }
+    }
+
+    private nonisolated static func readState(of repository: GitRepository) async throws -> Project.State {
         do {
             return try await .loaded(repository.snapshot())
         } catch let error as CancellationError {
@@ -444,13 +564,13 @@ final class ProjectStore {
     }
 
     /// Pushes the commits that are on screen.
-    func push(_ project: Project, _ snapshot: ProjectSnapshot) {
-        guard case let .ready(branch) = snapshot.pushState, !snapshot.waiting.isEmpty else {
-            assertionFailure("Push is only offered for a branch with unpushed commits.")
+    func push(_ work: UnpushedWork) {
+        guard case let .ready(branch) = work.snapshot.pushState else {
+            assertionFailure("Push is only offered for a branch that can be pushed.")
             return
         }
 
-        self.perform(.push(snapshot.waiting, branch), on: project)
+        self.perform(.push(work.commits, branch), on: work.project)
     }
 
     /// Reads staging and prod from GitHub again, then asks for confirmation.
@@ -477,9 +597,17 @@ final class ProjectStore {
     }
 
     func openInT3Code(_ project: Project) {
+        self.openT3Code { try await T3Code.open(project.id, environment: self.loginEnvironment) }
+    }
+
+    func openInT3Code(_ thread: T3Thread) {
+        self.openT3Code { try await T3Code.open(thread) }
+    }
+
+    private func openT3Code(_ open: @escaping () async throws -> Void) {
         Task {
             do {
-                try await T3Code.open(project.id, environment: self.loginEnvironment)
+                try await open()
             } catch {
                 self.logger.error("Opening T3 Code failed: \(String(describing: error), privacy: .public)")
                 self.t3CodeProblem = Problem(title: "Could not open T3 Code", error: error)
@@ -702,9 +830,14 @@ final class ProjectStore {
 
     #if DEBUG
         /// Reads clones from a temporary directory, so tests never touch the real repositories.
-        init(testing codeDirectory: URL, loginEnvironment: @escaping () async throws -> [String: String]) {
+        init(
+            testing codeDirectory: URL,
+            loginEnvironment: @escaping () async throws -> [String: String],
+            threads: @escaping ([Commit]) async throws -> [Commit.ID: [T3Thread]],
+        ) {
             self.codeDirectory = codeDirectory
             self.readLoginEnvironment = loginEnvironment
+            self.readThreads = { commits, _ in try await threads(commits) }
         }
 
         /// The check that otherwise runs every few minutes.
