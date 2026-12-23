@@ -12,6 +12,9 @@ struct DiffRowView: View {
     /// A new or deleted file has nothing to compare, so its lines get the whole width.
     let change: FileDiff.Change
     let colors: SyntaxColors?
+    /// Every selectable text is an AppKit view of its own. With one on every line, scrolling through a large diff takes
+    /// twice as long, so a line only gets it once the pointer was there. It keeps it, so the selection stays.
+    @State private var isSelectable: Bool = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -31,6 +34,11 @@ struct DiffRowView: View {
         // Both sides are as high as the one with more text.
         .fixedSize(horizontal: false, vertical: true)
         .font(.system(size: 12, design: .monospaced))
+        .onHover { isHovered in
+            if isHovered {
+                self.isSelectable = true
+            }
+        }
     }
 
     private var old: some View {
@@ -50,16 +58,23 @@ struct DiffRowView: View {
     }
 
     private func side(_ line: FileDiff.Line?, number: Int?, tokens: [SyntaxToken]?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
+        let text: Text = .init(self.text(of: line, tokens: tokens))
+
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(verbatim: number.map(String.init) ?? "")
                 .foregroundStyle(.tertiary)
                 .frame(width: 40, alignment: .trailing)
             Text(verbatim: line.map(self.sign) ?? "")
                 .frame(width: 18)
                 .foregroundStyle(self.color(of: line))
-            Text(self.text(of: line, tokens: tokens))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if self.isSelectable {
+                    text.textSelection(.enabled)
+                } else {
+                    text
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 1)
         .padding(.trailing, 8)
