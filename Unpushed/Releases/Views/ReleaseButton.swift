@@ -28,7 +28,7 @@ struct ReleaseButton: View {
                             .disabled(self.store.isPreparingRelease)
                 }
 
-            case .preparingRelease, .pushing, .releasing:
+            case .preparingRelease, .pulling, .pushing, .releasing:
                 HStack {
                     ProgressView()
                         .controlSize(.small)

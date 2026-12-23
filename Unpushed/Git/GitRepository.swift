@@ -9,6 +9,11 @@ import Foundation
 nonisolated struct GitRepository {
     /// The commits on screen are no longer on their branch, for example because an agent amended them.
     struct ChangedMeanwhile: Error {}
+    /// The unpushed commits do not fit on top of the ones on GitHub.
+    struct PullConflict: Error {
+        let files: [String]
+    }
+
     /// Prod is not where it was when the user confirmed a release.
     struct ProdChangedMeanwhile: Error {}
     struct TooLarge: Error {}
@@ -196,6 +201,69 @@ nonisolated struct GitRepository {
             // T3 Code or an agent fetched at the same moment and moved the branches first.
             try await fetchOnce()
         }
+    }
+
+    /// Puts the unpushed commits on top of the ones on GitHub. When Git cannot do that, everything stays as it was.
+    ///
+    /// `head` is the newest commit that was listed. A later one can be from an agent that still works on it.
+    func pull(_ branch: ProjectSnapshot.LocalBranch, head: Commit.ID?) async throws {
+        try await self.fetch()
+        let status: Status = try await self.status()
+        guard status.branch == branch.name, status.head == head else {
+            throw ChangedMeanwhile()
+        }
+
+        let upstream: String = "refs/remotes/origin/\(branch.name)"
+
+        func rebase() async throws {
+            do {
+                try await self.git.run(
+                    [
+                        "rebase",
+                        // Applying the stash can fail as well, and an agent may be editing these files.
+                        "--no-autostash",
+                        // Keeps the age of the commits, which also tells which thread made them.
+                        "--committer-date-is-author-date",
+                        upstream,
+                    ],
+                    in: self.directory,
+                    timeLimit: .unlimited,
+                )
+            } catch {
+                // During a rebase no branch is checked out. With one, Git refused to start, and there is nothing to
+                // undo.
+                guard try await self.status().branch == nil else {
+                    throw error
+                }
+
+                // An agent started its own rebase after the check above, and that one is not the app's to undo.
+                if (error as? GitFailure)?.output.contains("already a rebase-") == true {
+                    throw ChangedMeanwhile()
+                }
+
+                // Without the names, Git's own message still tells about the conflict.
+                let conflicts: Data? = try? await self.read(["diff", "--name-only", "--diff-filter=U", "-z"])
+                try await self.git.run(["rebase", "--abort"], in: self.directory, timeLimit: .unlimited)
+                let files: [String] = (conflicts ?? Data()).split(separator: 0).map { String(gitOutput: $0) }
+                throw files.isEmpty ? error : PullConflict(files: files)
+            }
+        }
+
+        let hasUnpushed: Bool = try await head.asyncMap { try await self.count([$0, "--not", upstream]) > 0 } ?? false
+        // Stopped halfway, Git would leave the project between two states. Neither Stop nor a time limit reaches a task
+        // of its own.
+        try await Task {
+            if hasUnpushed {
+                try await rebase()
+            } else {
+                // Unlike a rebase, this works while other files have uncommitted changes.
+                try await self.git.run(
+                    ["merge", "--ff-only", "--quiet", upstream],
+                    in: self.directory,
+                    timeLimit: .unlimited,
+                )
+            }
+        }.value
     }
 
     /// The names of the checks that run before a push, such as tests. Empty when there are none, or when they are not

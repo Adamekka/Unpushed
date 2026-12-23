@@ -21,7 +21,7 @@ nonisolated struct ProjectSnapshot {
 
     enum PushState: Equatable {
         /// GitHub has commits the branch lacks.
-        case behind
+        case behind(LocalBranch)
         case noBranch
         case ready(LocalBranch)
         /// Prod only changes through a confirmed release.
@@ -61,10 +61,10 @@ nonisolated struct ProjectSnapshot {
     var pushState: PushState {
         switch self.checkout {
             case let .branch(branch):
-                if branch.name == GitRepository.prodBranch {
+                if self.behindCount > 0 {
+                    .behind(branch)
+                } else if branch.name == GitRepository.prodBranch {
                     .releaseOnly
-                } else if self.behindCount > 0 {
-                    .behind
                 } else {
                     .ready(branch)
                 }

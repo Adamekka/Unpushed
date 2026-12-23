@@ -196,6 +196,159 @@ struct GitRepositoryTests {
         #expect(try await test.repository.snapshot().behindCount == 1)
     }
 
+    // MARK: - Pulling
+
+    private let main: ProjectSnapshot.LocalBranch = .init(name: "main", isUpstreamSet: false)
+
+    @Test
+    func `puts unpushed commits on top of the ones on GitHub`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        try test.write("mine", to: "mine.txt")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "mine", "--date", "2026-01-02T10:00:00Z")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(before.pushState == .behind(self.main))
+
+        try await test.repository.pull(self.main, head: before.headID)
+
+        let after: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(after.pushState == .ready(self.main))
+        #expect(after.waiting.map(\.subject) == ["mine"])
+        #expect(after.waiting[0].date == before.waiting[0].authorDate)
+        #expect(try await test.run("log", "--format=%s") == "mine\ntheirs\nfirst")
+    }
+
+    @Test
+    func `changes nothing when the commits conflict with the ones on GitHub`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try await test.commit("mine")
+        let head: Commit.ID? = try await test.repository.snapshot().headID
+
+        let conflict: GitRepository.PullConflict? = await #expect(throws: GitRepository.PullConflict.self) {
+            try await test.repository.pull(self.main, head: head)
+        }
+
+        #expect(conflict?.files == ["file.txt"])
+        #expect(try await test.run("status", "--porcelain").isEmpty)
+        let after: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(after.headID == head)
+        #expect(after.pushState == .behind(self.main))
+    }
+
+    @Test(arguments: [true, false])
+    func `keeps uncommitted changes when pulling`(hasUnpushedCommit: Bool) async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        if hasUnpushedCommit {
+            try await test.commit("mine")
+        }
+        try test.write("edited", to: "file.txt")
+        let head: Commit.ID? = try await test.repository.snapshot().headID
+
+        do {
+            try await test.repository.pull(self.main, head: head)
+            #expect(!hasUnpushedCommit)
+            #expect(try await test.repository.snapshot().behindCount == 0)
+        } catch let failure as GitFailure {
+            #expect(hasUnpushedCommit)
+            #expect(failure.output.contains("You have unstaged changes"))
+            #expect(try await test.repository.snapshot().headID == head)
+        }
+
+        #expect(try await test.run("diff").contains("+edited"))
+    }
+
+    @Test
+    func `does not pull when an agent committed after the project was shown`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        let shown: Commit.ID? = try await test.repository.snapshot().headID
+        try await test.commit("agent")
+        let head: Commit.ID? = try await test.repository.snapshot().headID
+
+        await #expect(throws: GitRepository.ChangedMeanwhile.self) {
+            try await test.repository.pull(self.main, head: shown)
+        }
+        #expect(try await test.repository.snapshot().headID == head)
+    }
+
+    @Test
+    func `leaves a rebase that someone else started alone`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try await test.commit("mine")
+        let shown: Commit.ID? = try await test.repository.snapshot().headID
+        await #expect(throws: GitFailure.self) {
+            try await test.run("rebase", "origin/main")
+        }
+
+        await #expect(throws: GitRepository.ChangedMeanwhile.self) {
+            try await test.repository.pull(self.main, head: shown)
+        }
+        #expect(try await test.run("status").contains("You are currently rebasing"))
+    }
+
+    @Test
+    func `leaves a rebase alone that someone else starts at the same moment`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try await test.commit("mine")
+        let head: Commit.ID? = try await test.repository.snapshot().headID
+
+        // Starts the other rebase right before the one of the app, after the app checked the project.
+        let path: String = try #require(TestRepository.environment["PATH"])
+        let tools: URL = test.parent.url.appending(path: "tools", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        let git: URL = tools.appending(path: "git")
+        try Data(
+            """
+            #!/bin/sh
+            PATH="\(path)"
+            [ "$2" = --no-autostash ] && git rebase origin/main > /dev/null 2>&1
+            exec git "$@"
+
+            """.utf8,
+        ).write(to: git)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: git.path(percentEncoded: false),
+        )
+        let repository: GitRepository = .init(
+            directory: test.directory,
+            name: "PlantCare",
+            git: Git(loginEnvironment: TestRepository.environment.merging([
+                "PATH": "\(tools.path(percentEncoded: false)):\(path)",
+            ]) { $1 }),
+        )
+
+        await #expect(throws: GitRepository.ChangedMeanwhile.self) {
+            try await repository.pull(self.main, head: head)
+        }
+        #expect(try await test.run("status").contains("You are currently rebasing"))
+    }
+
+    @Test
+    func `pulls the first commit into an empty clone`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "origin", "main")
+        try await test.run("update-ref", "-d", "HEAD")
+        try await test.run("rm", "--cached", "--quiet", "file.txt")
+        try FileManager.default.removeItem(at: test.directory.appending(path: "file.txt"))
+
+        try await test.repository.pull(self.main, head: nil)
+
+        #expect(try await test.repository.snapshot().settled.map(\.subject) == ["first"])
+    }
+
     // MARK: - Other branches
 
     @Test

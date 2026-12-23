@@ -33,6 +33,7 @@ struct ProjectList: View {
                 }
             }
             WaitingSection(search: self.search)
+            BehindSection(search: self.search)
             InProgressSection(search: self.search)
             OtherBranchesSection(search: self.search)
             SettledSection(search: self.search)

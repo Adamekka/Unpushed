@@ -18,7 +18,7 @@
 
 ## Failures
 
-- A failed push or release shows what Git and its hooks printed, because that explains what to fix. Debug builds also show the command.
+- A failed pull, push or release shows what Git and its hooks printed, because that explains what to fix. Debug builds also show the command.
 
 ## Known gaps
 

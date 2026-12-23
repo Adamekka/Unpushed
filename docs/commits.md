@@ -26,7 +26,7 @@ An unpushed commit waits for the user. A pushed commit is settled.
 - Push sends exactly the commits that were listed as waiting, and its button says how many. Work in progress on top of them stays unpushed. Commits an agent adds in the meantime stay unpushed. If an agent amended or removed the listed ones, nothing is pushed.
 - Push always updates the branch of the same name on GitHub. Git records the branch a new one was created from as its upstream, for example prod for a hotfix, and pushing there would skip the confirmation of a release. The first push replaces that upstream.
 - Prod cannot be pushed. It only changes through a [release](staging-and-prod.md#releasing).
-- Push is unavailable when GitHub has commits the branch lacks, because the user has to rebase first. It is also unavailable without a checked-out branch.
+- When GitHub has commits the branch lacks, [Pull](#pulling) takes the place of Push. Push is unavailable without a checked-out branch.
 - The app never force-pushes.
 - The repository's own pre-push hooks run and can take minutes. Stop ends the push together with its hooks.
 - Push opens a [page that follows it](#following-a-push).
@@ -45,6 +45,16 @@ An unpushed commit waits for the user. A pushed commit is settled.
 - The project's row in the list shows the running check and its newest line. It opens the page, and so does the reason of a failed push. The row stays under Waiting when the thread continues in the meantime, for example to fix a failed check, but without its commits.
 - When a push fails while another app is active, the Dock icon bounces once.
 - The checks are listed only for repositories with a `lefthook.yml` whose hooks are installed. Other hooks run too, but only their output is shown.
+
+## Pulling
+
+- Every project whose checked-out branch lacks commits from GitHub offers Pull, and its button says how many. Projects with waiting commits offer it there. All others are listed under Behind GitHub.
+- Pull moves the branch forward. Unpushed commits are rebased on top of GitHub's and keep their dates. The app never creates a merge commit.
+- When the unpushed commits conflict with GitHub's, the project goes back to how it was, and the app names the files.
+- Uncommitted changes always stay. With unpushed commits, Git refuses to pull while tracked files have some. Without unpushed commits, it refuses only when the pull changes the same files.
+- Pull is unavailable while the project has [unfinished commits](t3-threads.md#finished-work), because a rebase replaces the commits an agent still works with. If an agent committed after the project was listed, nothing is pulled.
+- Stop works until Git starts to change the project, which then takes a moment.
+- The reason of a failed pull stays visible until the branch has GitHub's commits, the next pull, or the user dismisses it.
 
 ## Other branches
 
@@ -68,5 +78,8 @@ An unpushed commit waits for the user. A pushed commit is settled.
 - When a push hook runs its checks in parallel, only the one that started last is shown as running.
 - When an agent amends a commit while a pre-push hook is running, the listed commit is still pushed. Checking again after the hook is not possible, because Git itself continues with the push.
 - A message that a push was refused or a check failed can stay after its commits reached GitHub: when an agent amended them just before Push, or someone pushed them from a terminal while the check was running. It goes away when it is dismissed or at the next push.
-- When commits were removed from a branch on GitHub since the last check, pushing that branch adds them back.
+- When commits were removed from a branch on GitHub, the copies on this Mac count as unpushed. Pushing or pulling adds them back. When they were changed there instead, a pull can report a conflict between the old and the new version. `git pull --rebase` leaves the old versions out.
+- An agent without unpushed commits can work in a project while it is pulled. The app cannot tell, because it only looks for the threads of commits.
+- Pull replaces an unpushed merge commit with the commits it merged, the same as `git pull --rebase`.
+- Quitting in the moment a pull runs into a conflict leaves the rebase unfinished. The same happens when another Git command locks the project in that moment. The commits are then under "Other branches", and `git rebase --abort` undoes it.
 - Quitting during a push hides why it failed. The commits are still waiting at the next launch, and pushing again shows the reason.

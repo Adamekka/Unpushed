@@ -66,6 +66,15 @@ final class TestRepository {
         try await self.run("commit", "--message", subject)
     }
 
+    /// Adds a commit to main on "GitHub" only, as if it was pushed from another Mac.
+    func commitOnGitHub(_ subject: String, changing path: String) async throws {
+        try self.write(subject, to: path)
+        try await self.run("add", "--all")
+        try await self.run("commit", "--message", subject)
+        try await self.run("push", "origin", "main")
+        try await self.run("reset", "--hard", "HEAD~1")
+    }
+
     /// Installs a script that Git runs, such as `pre-push` in the clone or `post-receive` on "GitHub".
     func writeHook(_ name: String, in gitDirectory: URL, _ script: String) throws {
         let hook: URL = gitDirectory.appending(path: "hooks/\(name)")

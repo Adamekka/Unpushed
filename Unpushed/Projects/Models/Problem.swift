@@ -39,7 +39,15 @@ nonisolated struct Problem: Hashable, Identifiable {
                 "It took too long to answer."
 
             case is GitRepository.ChangedMeanwhile:
-                "These commits changed after they were listed. Read the new ones, then push again."
+                "The commits changed after they were listed. Read the new ones, then try again."
+
+            case let conflict as GitRepository.PullConflict:
+                """
+                Your commits and the ones on GitHub change the same lines in:
+                \(conflict.files.joined(separator: "\n"))
+
+                Nothing was changed. Rebase the commits yourself or ask an agent in T3 Code.
+                """
 
             case is GitRepository.ProdChangedMeanwhile:
                 "Prod changed after the commits were listed. Release again to see the new list."

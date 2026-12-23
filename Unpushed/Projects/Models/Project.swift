@@ -12,6 +12,7 @@ nonisolated struct Project: Identifiable {
         case finishing
         case idle
         case preparingRelease
+        case pulling
         case pushing
         case releasing
     }
@@ -32,7 +33,7 @@ nonisolated struct Project: Identifiable {
     var state: State
     var threads: Threads
     var activity: Activity = .idle
-    /// Why the last push or release failed.
+    /// Why the last pull, push or release failed.
     var problem: Problem? = nil
 
     var id: URL {

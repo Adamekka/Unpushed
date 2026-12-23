@@ -6,7 +6,7 @@
 
 import SwiftUI
 
-/// Why the last push or release of a project failed. Shows nothing without a problem.
+/// Why the last pull, push or release of a project failed. Shows nothing without a problem.
 struct ProjectProblemRow: View {
     @Environment(ProjectStore.self) private var store: ProjectStore
     let project: Project
@@ -18,7 +18,8 @@ struct ProjectProblemRow: View {
                     let run: PushRun = self.store.pushRuns[self.project.id],
                     case .failed(problem) = run.state
                 {
-                    // The page of the push shows more than the popover can. Preparing a release has no page.
+                    // The page of the push shows more than the popover can. Pulling and preparing a release have no
+                    // page.
                     Button { self.store.selection = .push(run) } label: { ProblemLabel(problem: problem) }
                         .buttonStyle(.plain)
                 } else {

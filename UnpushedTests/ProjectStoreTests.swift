@@ -119,6 +119,68 @@ struct ProjectStoreTests {
         #expect(try await test.subjectOnGitHub(of: "main") == "waiting")
     }
 
+    // MARK: - Pulling
+
+    @Test
+    func `pulls a project that has nothing waiting`() async throws {
+        let parent: TestDirectory = try .init()
+        for name in ["Zebra", "Alarm"] {
+            let test: TestRepository = try await .init(name: name, in: parent)
+            try await test.commit("first")
+            try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        }
+        let store: ProjectStore = await self.startedStore(parent)
+        #expect(store.behind.map(\.project.name) == ["Alarm", "Zebra"])
+        #expect(store.waiting.isEmpty)
+
+        let project: Project = store.behind[0].project
+        store.pull(project)
+        #expect(store.projects.first { $0.id == project.id }?.activity == .pulling)
+        try await self.wait { store.projects.allSatisfy { $0.activity == .idle } }
+
+        #expect(store.behind.map(\.project.name) == ["Zebra"])
+        #expect(store.projects.allSatisfy { $0.problem == nil })
+    }
+
+    @Test
+    func `shows why a pull failed until someone else pulls`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try await test.commit("mine")
+        let store: ProjectStore = await self.startedStore(test.parent)
+        #expect(store.behind.isEmpty)
+        #expect(store.waiting.map(\.snapshot.behindCount) == [1])
+
+        store.pull(store.waiting[0].project)
+        try await self.wait { store.projects[0].activity == .idle }
+        #expect(store.projects[0].problem?.title == "Could not pull PlantCare")
+        #expect(store.projects[0].problem?.details.contains("file.txt") == true)
+        #expect(store.waiting.map { $0.commits.map(\.subject) } == [["mine"]])
+
+        try await test.run("rebase", "--strategy-option", "theirs", "origin/main")
+        await store.refreshEverything()
+        #expect(store.projects[0].problem == nil)
+        #expect(store.waiting[0].snapshot.pushState == .ready(.init(name: "main", isUpstreamSet: false)))
+    }
+
+    @Test
+    func `lists a project an agent works in as behind`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        try await test.commit("unfinished")
+        let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
+            let thread: T3Thread = .init(testing: "Thread", .running, isSettled: false)
+            return .init(uniqueKeysWithValues: commits.map { ($0.id, [thread]) })
+        }
+        await store.start()
+
+        #expect(store.waiting.isEmpty)
+        #expect(store.behind.map(\.project.name) == ["PlantCare"])
+        #expect(store.behind[0].project.workInProgress != nil)
+    }
+
     // MARK: - Releasing
 
     @Test

@@ -77,11 +77,22 @@ final class ProjectStore {
             .sorted { $0.commits[0].date > $1.commits[0].date }
     }
 
+    /// Projects that lack commits from GitHub and have no finished work. The others are in the waiting list.
+    var behind: [(project: Project, snapshot: ProjectSnapshot)] {
+        self.loaded
+            .filter { project, snapshot in
+                snapshot.behindCount > 0 && project.finishedWork == nil && !project.isReadingThreads
+            }
+            .sorted { $0.project.name.localizedStandardCompare($1.project.name) == .orderedAscending }
+    }
+
     /// Projects whose thread continued during a push or after it failed, so none of their work is waiting anymore.
     var pushesOfUnfinishedWork: [Project] {
         self.projects.filter { project in
             guard
                 project.finishedWork == nil,
+                // The list of projects behind GitHub shows the push as well.
+                project.snapshot?.behindCount == 0,
                 let run: PushRun = self.pushRuns[project.id],
                 // The page of staging and prod leads back to releases.
                 case .branch = run.destination else
@@ -433,7 +444,7 @@ final class ProjectStore {
         await refresh.value
     }
 
-    /// Clears the problem of a failed push or release once its commits reached GitHub some other way, or are gone.
+    /// Clears the problem of a failed action once someone did the same some other way, or its commits are gone.
     private func dropOutdatedProblem(of id: Project.ID) {
         guard
             let action: Action = self.failedActions[id],
@@ -445,6 +456,10 @@ final class ProjectStore {
         let isOutdated: Bool = switch action {
             case .prepareRelease:
                 false
+
+            case .pull:
+                // A rebase checks out no branch until it ends, and then nothing counts as missing.
+                snapshot.checkout != .detached && snapshot.behindCount == 0
 
             case let .push(commits, _):
                 !snapshot.waiting.contains(commits[0])
@@ -558,9 +573,24 @@ final class ProjectStore {
 
     private enum Action {
         case prepareRelease
+        case pull(ProjectSnapshot.LocalBranch, head: Commit.ID?)
         /// Commits newest first, at least one.
         case push([Commit], ProjectSnapshot.LocalBranch)
         case release(Environments.Pair)
+    }
+
+    /// Gets the new commits from GitHub and puts the unpushed ones on top of them.
+    func pull(_ project: Project) {
+        guard
+            let snapshot: ProjectSnapshot = project.snapshot,
+            case let .behind(branch) = snapshot.pushState,
+            project.workInProgress == nil else
+        {
+            assertionFailure("Pull is only offered for a branch behind GitHub that no agent is working on.")
+            return
+        }
+
+        self.perform(.pull(branch, head: snapshot.headID), on: project)
     }
 
     /// Pushes the commits that are on screen.
@@ -631,6 +661,9 @@ final class ProjectStore {
                 case .prepareRelease:
                     .preparingRelease
 
+                case .pull:
+                    .pulling
+
                 case .push:
                     .pushing
 
@@ -642,7 +675,7 @@ final class ProjectStore {
         self.failedActions[project.id] = nil
 
         let run: PushRun? = switch action {
-            case .prepareRelease:
+            case .prepareRelease, .pull:
                 nil
 
             case let .push(commits, branch):
@@ -665,6 +698,10 @@ final class ProjectStore {
             switch action {
                 case .prepareRelease:
                     return try await self.readReleaseCandidate(of: project)
+
+                case let .pull(branch, head):
+                    try await repository.pull(branch, head: head)
+                    return nil
 
                 case let .push(commits, branch):
                     try await repository.push(commits[0], of: branch, onOutput: onOutput)
@@ -701,6 +738,10 @@ final class ProjectStore {
                     run?.finish(.succeeded)
             }
             await self.refresh(project.id)
+            if case .pull = action, self.failedActions[project.id] == nil {
+                // Someone else pulled in the meantime, so there is nothing left to explain.
+                problem = nil
+            }
 
             self.actions[project.id] = nil
             self.update(project.id) {
@@ -763,6 +804,14 @@ final class ProjectStore {
                 return failure is CancellationError
                     ? (.stopped, nil)
                     : failed(Problem(title: "Could not check \(project.name) on GitHub", error: failure))
+
+            case .pull:
+                guard !(failure is CancellationError) else {
+                    return (.stopped, nil)
+                }
+
+                self.failedActions[project.id] = action
+                return failed(Problem(title: "Could not pull \(project.name)", error: failure))
 
             case let .push(commits, localBranch):
                 commit = commits[0]
