@@ -101,6 +101,36 @@ struct DiffParserTests {
         }
     }
 
+    @Test
+    func `puts changed lines next to each other`() throws {
+        // Context lines start with a space, which the rule reads as wrongly indented code.
+        // swiftlint:disable indentation_width
+        let files: [FileDiff] = try self.parse("""
+            diff --git a/a b/a
+            @@ -1,5 +1,6 @@
+            -one
+            -two
+            +ONE
+             three
+            +new
+             four
+            -five
+            +FIVE
+            +six
+
+            """)
+        // swiftlint:enable indentation_width
+        guard case let .text(hunks) = files[0].content else {
+            Issue.record("The file has lines.")
+            return
+        }
+
+        #expect(hunks[0].rows.map { [$0.old?.text, $0.new?.text] } == [
+            ["one", "ONE"], ["two", nil], ["three", "three"], [nil, "new"], ["four", "four"], ["five", "FIVE"],
+            [nil, "six"],
+        ])
+    }
+
     private func parse(_ text: String) throws -> [FileDiff] {
         try DiffParser.parse(Data(text.utf8))
     }

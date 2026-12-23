@@ -10,15 +10,15 @@ struct FileDiffView: View {
     /// One flat list, because a lazy stack mixes up rows of nested lists that count from zero again.
     private enum Row: Identifiable {
         case hunk(FileDiff.Hunk)
-        case line(FileDiff.Line)
+        case lines(FileDiff.Row, id: FileDiff.Line.ID)
 
         var id: String {
             switch self {
                 case let .hunk(hunk):
                     "hunk \(hunk.id)"
 
-                case let .line(line):
-                    "line \(line.id)"
+                case let .lines(_, id):
+                    "line \(id)"
             }
         }
     }
@@ -57,8 +57,8 @@ struct FileDiffView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .background(.quaternary.opacity(0.4))
 
-                                case let .line(line):
-                                    DiffLineView(line: line)
+                                case let .lines(row, _):
+                                    DiffRowView(row: row, change: self.file.change)
                             }
                         }
                 }
@@ -102,7 +102,9 @@ struct FileDiffView: View {
     }
 
     private func rows(of hunks: [FileDiff.Hunk]) -> [Row] {
-        hunks.flatMap { hunk in [.hunk(hunk)] + hunk.lines.map { .line($0) } }
+        hunks.flatMap { hunk in
+            [.hunk(hunk)] + hunk.rows.compactMap { row in (row.old ?? row.new).map { .lines(row, id: $0.id) } }
+        }
     }
 
     private var changeNote: String? {

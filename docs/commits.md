@@ -72,6 +72,7 @@ An unpushed commit waits for the user. A pushed commit is settled.
 
 - When an agent amends the commit on screen, its page says that it was replaced, because Push sends the new one.
 - A commit shows its message and changed files. A merge shows what it changed on the branch it was merged into.
+- The file before the commit is on the left and the file after it on the right. Changed lines are next to the ones they replace. New and deleted files have only one side, so it gets the whole width.
 - Files with more than 1,000 changed lines start collapsed. A commit with a patch over 20 MB is not shown.
 
 ## Known gaps

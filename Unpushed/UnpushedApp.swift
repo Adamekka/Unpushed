@@ -15,7 +15,7 @@ struct UnpushedApp: App {
             ContentView()
                 .environment(self.store)
         }
-        .defaultSize(width: 1180, height: 820)
+        .defaultSize(width: 1440, height: 900)
         .commands {
             // Has the Find commands of the log.
             TextEditingCommands()

@@ -26,6 +26,51 @@ nonisolated struct FileDiff: Equatable, Identifiable {
         /// The code Git prints after the line numbers, usually the enclosing function.
         let context: String
         let lines: [Line]
+
+        /// The lines next to each other. Git lists removed lines before the ones that replace them.
+        var rows: [Row] {
+            var rows: [Row] = []
+            var removed: [Line] = []
+            var added: [Line] = []
+
+            func addChanges() {
+                for index in 0 ..< max(removed.count, added.count) {
+                    rows.append(Row(
+                        old: removed.indices.contains(index) ? removed[index] : nil,
+                        new: added.indices.contains(index) ? added[index] : nil,
+                    ))
+                }
+                removed = []
+                added = []
+            }
+
+            for line in self.lines {
+                switch line.kind {
+                    case .added:
+                        added.append(line)
+
+                    case .context:
+                        addChanges()
+                        rows.append(Row(old: line, new: line))
+
+                    case .removed:
+                        if !added.isEmpty {
+                            addChanges()
+                        }
+                        removed.append(line)
+                }
+            }
+            addChanges()
+            return rows
+        }
+    }
+
+    /// A line before the commit and the one in its place after it. An unchanged line is both.
+    struct Row: Equatable {
+        /// `nil` when lines were added here.
+        let old: Line?
+        /// `nil` when lines were removed here.
+        let new: Line?
     }
 
     struct Line: Equatable, Identifiable {
@@ -39,6 +84,28 @@ nonisolated struct FileDiff: Equatable, Identifiable {
         let id: Int
         let kind: Kind
         let text: String
+
+        /// `nil` for a line the commit added.
+        var oldNumber: Int? {
+            switch self.kind {
+                case .added:
+                    nil
+
+                case let .context(number, _), let .removed(number):
+                    number
+            }
+        }
+
+        /// `nil` for a line the commit removed.
+        var newNumber: Int? {
+            switch self.kind {
+                case let .added(number), let .context(_, number):
+                    number
+
+                case .removed:
+                    nil
+            }
+        }
     }
 
     /// Position in the commit. A path can appear twice when a file turns into a symbolic link.
