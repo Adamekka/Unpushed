@@ -65,14 +65,8 @@ struct InProgressSection: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(part.threads) { thread in
-                HStack(spacing: 6) {
-                    T3ThreadButton(thread: thread)
-                    Spacer(minLength: 0)
-                    Text(thread.statusText)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-                .font(.caption)
+                T3ThreadRow(thread: thread, project: project)
+                    .font(.caption)
             }
             if part.threads.allSatisfy(\.isFinished) {
                 Text("On top of unfinished commits")

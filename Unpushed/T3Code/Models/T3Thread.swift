@@ -6,8 +6,10 @@
 
 import Foundation
 
+// MARK: - T3Thread
+
 /// A conversation with an agent in T3 Code.
-nonisolated struct T3Thread: Decodable, Hashable, Identifiable {
+nonisolated struct T3Thread: Hashable, Identifiable {
     enum Status: String, Decodable {
         case cancelled
         case completed
@@ -39,6 +41,7 @@ nonisolated struct T3Thread: Decodable, Hashable, Identifiable {
     }
 
     let id: String
+    let project: T3Project
     let title: String
     /// The thread's page on T3 Code's website.
     let link: URL
@@ -91,5 +94,22 @@ nonisolated struct T3Thread: Decodable, Hashable, Identifiable {
             case .waiting:
                 "Waiting"
         }
+    }
+}
+
+// MARK: DecodableWithConfiguration
+
+/// In the type itself, this initializer would replace the one with all properties.
+nonisolated extension T3Thread: DecodableWithConfiguration {
+    /// T3 Code lists the threads of one project at a time, with only its id.
+    init(from decoder: any Decoder, configuration project: T3Project) throws {
+        let values: KeyedDecodingContainer<CodingKeys> = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try values.decode(String.self, forKey: .id)
+        self.project = project
+        self.title = try values.decode(String.self, forKey: .title)
+        self.link = try values.decode(URL.self, forKey: .link)
+        self.status = try values.decode(Status.self, forKey: .status)
+        self.isSettled = try values.decode(Bool.self, forKey: .isSettled)
+        self.isWaitingForInput = try values.decode(Bool.self, forKey: .isWaitingForInput)
     }
 }

@@ -154,14 +154,14 @@ nonisolated struct T3Database {
 
     /// Finds the projects of the threads that are neither archived nor deleted. Leaves out all others.
     @concurrent
-    func projects(ofOpen threads: Set<T3Thread.ID>) async throws -> [T3Thread.ID: String] {
+    func projects(ofOpen threads: Set<T3Thread.ID>) async throws -> [T3Thread.ID: T3Project] {
         let database: OpaquePointer? = try self.connect()
         defer { sqlite3_close(database) }
-        var projects: [T3Thread.ID: String] = [:]
+        var projects: [T3Thread.ID: T3Project] = [:]
         for id in threads {
             projects[id] = try Self.rows(
                 of: """
-                    SELECT projects.project_id
+                    SELECT projects.project_id, projects.title, projects.workspace_root
                     FROM orchestration_v2_projection_threads AS threads
                     JOIN projection_projects AS projects ON projects.project_id = threads.project_id
                     WHERE threads.thread_id = ?1 AND threads.archived_at IS NULL AND threads.deleted_at IS NULL
@@ -170,7 +170,13 @@ nonisolated struct T3Database {
                 with: [id],
                 in: database,
                 until: { _ in false },
-                transform: { row in try row.required(0) },
+                transform: { row in
+                    try T3Project(
+                        id: row.required(0),
+                        name: row.required(1),
+                        directory: URL(filePath: row.required(2), directoryHint: .isDirectory),
+                    )
+                },
             )
             .first
         }

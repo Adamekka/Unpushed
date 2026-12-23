@@ -8,8 +8,11 @@ import SwiftUI
 
 struct LibraryBranchView: View {
     let branch: TrackedLibraryBranch
+    let threads: Project.Threads
 
     var body: some View {
+        let makers: [T3Thread] = self.threads.makers(of: self.branch.branch?.commits ?? [])
+
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -20,7 +23,17 @@ struct LibraryBranchView: View {
                         .textSelection(.enabled)
                 }
                 Spacer()
-                OpenInT3CodeButton(project: self.branch.project, threads: [])
+                switch self.threads {
+                    case .known, .unknown:
+                        OpenInT3CodeButton(project: self.branch.project, threads: makers)
+
+                    case .reading:
+                        ProgressView()
+                            .controlSize(.small)
+                }
+            }
+            ForEach(makers) { thread in
+                T3ThreadRow(thread: thread, project: self.branch.project)
             }
             HStack(spacing: 6) {
                 if self.branch.users.isEmpty {
@@ -68,6 +81,6 @@ struct LibraryBranchView: View {
                     )
             }
         }
-        .projectContextMenu(self.branch.project, threads: [])
+        .projectContextMenu(self.branch.project, threads: makers)
     }
 }

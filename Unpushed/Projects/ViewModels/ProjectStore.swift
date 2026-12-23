@@ -124,18 +124,7 @@ final class ProjectStore {
 
     /// Why finished work cannot be told from unfinished. All projects ask the same T3 Code, so one reason is enough.
     var threadsProblem: Problem? {
-        self.projects
-            .lazy
-            .compactMap { project in
-                switch project.threads {
-                    case .known, .reading:
-                        nil
-
-                    case let .unknown(problem):
-                        problem
-                }
-            }
-            .first
+        self.projects.lazy.compactMap(\.threads.problem).first
     }
 
     /// Projects with staging and prod branches.
@@ -518,17 +507,44 @@ final class ProjectStore {
             return (state, .known([:]))
         }
 
+        return try await (state, self.threads(
+            thatMade: snapshot.waiting,
+            problemTitle: "Could not read T3 threads, so unfinished work is listed too",
+        ))
+    }
+
+    /// Throws only when cancelled.
+    private func threads(thatMade commits: [Commit], problemTitle: String) async throws -> Project.Threads {
         do {
-            return try await (state, .known(self.readThreads(snapshot.waiting, self.loginEnvironment)))
+            return try await .known(self.readThreads(commits, self.loginEnvironment))
         } catch let error as CancellationError {
             throw error
         } catch {
             self.logger.error("Reading threads failed: \(String(describing: error), privacy: .public)")
-            let problem: Problem = .init(
-                title: "Could not read T3 threads, so unfinished work is listed too",
-                error: error,
-            )
-            return (state, .unknown(problem))
+            return .unknown(Problem(title: problemTitle, error: error))
+        }
+    }
+
+    /// Finds the threads that made the commits of branches, and keeps them current until the task is cancelled.
+    ///
+    /// Only the lists on screen ask for this, because T3 Code works a third of a second for each project.
+    func keepReadingThreads(ofBranchesWith commits: [Commit], update: (Project.Threads) -> Void) async {
+        func read() async {
+            if
+                let threads: Project.Threads = try? await self.threads(
+                    thatMade: commits,
+                    problemTitle: "Could not read T3 threads",
+                )
+            {
+                update(threads)
+            }
+        }
+
+        await read()
+        while await (try? Task.sleep(for: Self.threadInterval)) != nil {
+            if NSApplication.shared.occlusionState.contains(.visible) {
+                await read()
+            }
         }
     }
 

@@ -10,7 +10,9 @@ The app shows which T3 Code thread made each unpushed commit, and offers only fi
 - Pushing a commit also pushes everything below it. A finished commit on top of an unfinished one is therefore not ready either.
 - A status T3 Code adds in the future counts as not finished until the thread is settled.
 - A thread's title opens it in T3 Code. So does Open in T3, which asks which one when several threads made the commits.
-- Where no thread is known, the button says New T3 Thread and opens an empty one in the project. That is also the case for other branches and library branches, because the app does not look up their threads.
+- Where no thread is known, the button says New T3 Thread and opens an empty one in the project.
+- [Library branches](library-branches.md) and [other branches](commits.md#other-branches) show the threads that made their commits, with what each thread does now. They never count as finished or unfinished work, because they are not offered for pushing.
+- An agent often works in another project than its thread, for example in CoreUtils for an app. The thread's own project is then shown next to its status.
 - The page of a pushed commit finds its thread when it is opened.
 
 ## Finding the thread of a commit
@@ -23,6 +25,7 @@ The app shows which T3 Code thread made each unpushed commit, and offers only fi
 ## When it is checked
 
 - Threads are read at launch, when a project's commits change, when the app becomes active, and every minute while its window is visible.
+- The threads of library branches and other branches are read only while their list is open, and then every minute.
 - The other lists do not wait for the threads. Unpushed commits appear once their threads are known.
 - When the threads cannot be read, for example because T3 Code is not running or an update changed its database, all unpushed commits are listed as waiting, with a notice above them. Hiding them could make unpushed work look settled.
 
@@ -31,6 +34,7 @@ The app shows which T3 Code thread made each unpushed commit, and offers only fi
 - About 1 in 300 commits of agents is not matched. It is listed as waiting without a thread, even while its agent works.
 - When agents of two threads ran Git at the same moment and neither printed the commit, both threads are shown and both have to finish. That is about 2 in 100 commits.
 - When a thread rebases commits of another thread, they count as its own, even while the other one still works. The time a commit was first made is a weaker hint, because the commit had another SHA then, so using both would often hold back finished work.
+- After the app was hidden, the threads of library branches and other branches can take another minute to catch up.
 - A status can be a minute old. A thread that continued in that minute can still be listed as finished.
-- T3 Code never lists side chats and the steps of its workflows. When one of them makes a commit, the threads of its project cannot be read until it is archived or deleted.
+- T3 Code never lists side chats and the steps of its workflows. When one of them makes a commit, the threads of its project cannot be read until it is archived or deleted. When that commit is on a library branch or another branch, the threads of all branches in the same list are missing.
 - After launch, finding the threads can take about 15 seconds on a busy Mac.

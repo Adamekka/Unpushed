@@ -24,12 +24,7 @@ struct WaitingSection: View {
                 ProblemButton(problem: problem)
             }
             if self.store.isReadingThreads {
-                HStack {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Checking T3 threads")
-                        .foregroundStyle(.secondary)
-                }
+                CheckingThreadsRow()
             } else if waiting.isEmpty, pushes.isEmpty, self.search.isEmpty, self.store.unreadable.isEmpty {
                 // A project that could not be read may still have something waiting.
                 Label(

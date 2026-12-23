@@ -23,10 +23,31 @@ nonisolated struct Project: Identifiable {
     }
 
     enum Threads {
-        /// The threads that made the unpushed commits. A commit no agent made has none.
+        /// The threads that made each commit. A commit no agent made has none.
         case known([Commit.ID: [T3Thread]])
         case reading
         case unknown(Problem)
+
+        var problem: Problem? {
+            switch self {
+                case .known, .reading:
+                    nil
+
+                case let .unknown(problem):
+                    problem
+            }
+        }
+
+        /// The threads that made `commits`, in the order of the commits. Empty when they are not known.
+        func makers(of commits: [Commit]) -> [T3Thread] {
+            switch self {
+                case let .known(threads):
+                    commits.flatMap { threads[$0.id] ?? [] }.uniqued
+
+                case .reading, .unknown:
+                    []
+            }
+        }
     }
 
     let repository: GitRepository

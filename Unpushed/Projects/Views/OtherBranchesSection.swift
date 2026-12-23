@@ -9,7 +9,8 @@ import SwiftUI
 struct OtherBranchesSection: View {
     @Environment(ProjectStore.self) private var store: ProjectStore
     let search: String
-    @State private var isExpanded: Bool = false
+    @Binding var isExpanded: Bool
+    let threads: Project.Threads
 
     var body: some View {
         let projects: [(project: Project, branches: [OtherBranch])] = self.store
@@ -25,6 +26,18 @@ struct OtherBranchesSection: View {
         if !projects.isEmpty {
             Section {
                 DisclosureGroup(isExpanded: self.$isExpanded) {
+                    switch self.threads {
+                        case .known:
+                            EmptyView()
+
+                        case .reading:
+                            CheckingThreadsRow()
+                                .selectionDisabled()
+
+                        case let .unknown(problem):
+                            ProblemButton(problem: problem)
+                                .selectionDisabled()
+                    }
                     ForEach(projects, id: \.project.id) { project, branches in
                         DisclosureGroup {
                             ForEach(branches) { branch in
@@ -38,7 +51,15 @@ struct OtherBranchesSection: View {
                                             ))
                                     }
                                 } label: {
-                                    self.row(branch.name, count: branch.commits.count)
+                                    let makers: [T3Thread] = self.threads.makers(of: branch.commits)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        self.row(branch.name, count: branch.commits.count)
+                                        ForEach(makers) { thread in
+                                            T3ThreadRow(thread: thread, project: project)
+                                                .font(.caption)
+                                        }
+                                    }
+                                    .projectContextMenu(project, threads: makers)
                                 }
                                 .selectionDisabled()
                             }

@@ -12,8 +12,13 @@ struct ProjectList: View {
     @Environment(ProjectStore.self) private var store: ProjectStore
     @Binding var selection: ListSelection?
     @State private var search: String = ""
+    @State private var areOtherBranchesExpanded: Bool = false
+    @State private var otherBranchThreads: Project.Threads = .reading
 
     var body: some View {
+        // Not only the ones the search finds, or every letter would ask T3 Code again.
+        let otherCommits: [Commit] = self.store.withOtherBranches.flatMap(\.snapshot.otherBranches).flatMap(\.commits)
+
         List(selection: self.$selection) {
             if self.search.isEmpty {
                 Label("Staging and prod", systemImage: "arrow.triangle.branch")
@@ -36,8 +41,18 @@ struct ProjectList: View {
             WaitingSection(search: self.search)
             BehindSection(search: self.search)
             InProgressSection(search: self.search)
-            OtherBranchesSection(search: self.search)
+            OtherBranchesSection(
+                search: self.search,
+                isExpanded: self.$areOtherBranchesExpanded,
+                threads: self.otherBranchThreads,
+            )
             SettledSection(search: self.search)
+        }
+        // Not in the section, because the list removes rows that are scrolled away, and their tasks end with them.
+        .task(id: self.areOtherBranchesExpanded ? otherCommits.map(\.id) : []) {
+            if self.areOtherBranchesExpanded {
+                await self.store.keepReadingThreads(ofBranchesWith: otherCommits) { self.otherBranchThreads = $0 }
+            }
         }
         // The standard sidebar rows leave room for a third fewer commits.
         .environment(\.sidebarRowSize, .small)

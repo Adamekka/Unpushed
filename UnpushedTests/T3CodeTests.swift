@@ -11,7 +11,8 @@ import Testing
 struct T3CodeTests {
     @Test
     func `reads threads`() throws {
-        let threads: [T3Thread] = try JSONDecoder().decode([T3Thread].self, from: Data(
+        let project: T3Project = .init(id: "app", name: "App", directory: URL(filePath: "/App"))
+        let list: Data = .init(
             """
             [
                 {
@@ -33,9 +34,11 @@ struct T3CodeTests {
                 }
             ]
             """.utf8,
-        ))
+        )
+        let threads: [T3Thread] = try JSONDecoder().decode([T3Thread].self, from: list, configuration: project)
 
         #expect(threads.map(\.title) == ["Fix the paywall", "Review", "From a newer T3 Code", "Which color?"])
+        #expect(threads.map(\.project) == [project, project, project, project])
         #expect(threads.map(\.status) == [.completed, .running, .unknown, .completed])
         #expect(threads.map(\.isFinished) == [true, false, false, false])
         // T3 Code's app opens this address. An encoded id must stay encoded.
@@ -145,9 +148,10 @@ struct T3CodeTests {
         let parent: TestDirectory = try .init()
         let file: URL = parent.url.appending(path: "state.sqlite")
         let sql: String = """
-            CREATE TABLE projection_projects (project_id, deleted_at);
+            CREATE TABLE projection_projects (project_id, title, workspace_root, deleted_at);
             CREATE TABLE orchestration_v2_projection_threads (thread_id, project_id, archived_at, deleted_at);
-            INSERT INTO projection_projects VALUES ('app', NULL), ('removed', '2026');
+            INSERT INTO projection_projects VALUES
+                ('app', 'App', '/Code/App', NULL), ('removed', 'Removed', '/Code/Removed', '2026');
             INSERT INTO orchestration_v2_projection_threads VALUES
                 ('Open', 'app', NULL, NULL), ('Archived', 'app', '2026', NULL), ('Deleted', 'app', NULL, '2026'),
                 ('Of a removed project', 'removed', NULL, NULL);
@@ -158,9 +162,15 @@ struct T3CodeTests {
             environment: [:],
             timeLimit: .seconds(10),
         )
-        let projects: [T3Thread.ID: String] = try await T3Database(file: file)
+        let projects: [T3Thread.ID: T3Project] = try await T3Database(file: file)
             .projects(ofOpen: ["Open", "Archived", "Deleted", "Of a removed project", "Unknown"])
-        #expect(projects == ["Open": "app"])
+        #expect(projects == [
+            "Open": T3Project(
+                id: "app",
+                name: "App",
+                directory: URL(filePath: "/Code/App", directoryHint: .isDirectory),
+            ),
+        ])
     }
 
     @Test
@@ -171,7 +181,9 @@ struct T3CodeTests {
         let calls: Mutex<Int> = .init(0)
         let threads: [T3Thread.ID: T3Thread] = try await T3Code.threads(
             [old.id, changed.id, "Archived"],
-            projects: { ids in .init(uniqueKeysWithValues: ids.filter { $0 != "Archived" }.map { ($0, "app") }) },
+            projects: { ids in
+                .init(uniqueKeysWithValues: ids.filter { $0 != "Archived" }.map { ($0, old.project) })
+            },
             list: { _ in
                 calls.withLock { $0 += 1 }
                 return calls.withLock(\.self) == 1 ? [old, new] : [changed]
@@ -181,7 +193,7 @@ struct T3CodeTests {
 
         // Its work could be unfinished, so the app must not treat it like an archived one.
         await #expect(throws: T3Code.Failure.self) {
-            try await T3Code.threads(["Left out"], projects: { _ in ["Left out": "app"] }, list: { _ in [] })
+            try await T3Code.threads(["Left out"], projects: { _ in ["Left out": old.project] }, list: { _ in [] })
         }
     }
 

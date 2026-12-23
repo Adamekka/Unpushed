@@ -514,6 +514,49 @@ struct ProjectStoreTests {
     }
 
     @Test
+    func `finds the threads of branches until the list is closed`() async throws {
+        let parent: TestDirectory = try .init()
+        let commits: [Commit] = ["second", "first", "by hand"].map { subject in
+            .init(id: subject, author: "Test", authorDate: .now, date: .now, subject: subject)
+        }
+        let thread: T3Thread = .init(testing: "Alarm", .running, isSettled: false)
+        var failure: any Error? = nil
+        let store: ProjectStore = .init(testing: parent.url) { TestRepository.environment } threads: { _ in
+            if let failure {
+                throw failure
+            }
+            return ["first": [thread], "second": [thread]]
+        }
+
+        func read() async -> Project.Threads {
+            var threads: Project.Threads = .reading
+            let list: Task<Void, Never> = .init {
+                await store.keepReadingThreads(ofBranchesWith: commits) { threads = $0 }
+            }
+            try? await self.wait {
+                if case .reading = threads {
+                    false
+                } else {
+                    true
+                }
+            }
+            list.cancel()
+            // Ends only because the list was closed.
+            await list.value
+            return threads
+        }
+        let known: Project.Threads = await read()
+        #expect(known.makers(of: commits) == [thread])
+        #expect(known.makers(of: [commits[2]]).isEmpty)
+        #expect(known.problem == nil)
+
+        failure = T3Code.Failure(output: "T3 Code is not running")
+        let unknown: Project.Threads = await read()
+        #expect(unknown.makers(of: commits).isEmpty)
+        #expect(unknown.problem?.title == "Could not read T3 threads")
+    }
+
+    @Test
     func `keeps the way back to a push whose thread continued`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("waiting")

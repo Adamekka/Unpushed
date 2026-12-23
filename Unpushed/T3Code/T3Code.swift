@@ -75,13 +75,13 @@ nonisolated enum T3Code {
             projects: database.projects(ofOpen:),
         ) { project in
             let output: Data = try await self.run(
-                ["thread", "list", "--json", "--project", project],
+                ["thread", "list", "--json", "--project", project.id],
                 in: .homeDirectory,
                 environment: environment,
                 // At launch on a busy Mac, all projects ask at once, and then this takes about 10 seconds.
                 timeLimit: .seconds(30),
             )
-            return try JSONDecoder().decode([T3Thread].self, from: output)
+            return try JSONDecoder().decode([T3Thread].self, from: output, configuration: project)
         }
         return makers.mapValues { makers in
             makers.compactMap { threads[$0] }.sorted { ($0.title, $0.id) < ($1.title, $1.id) }
@@ -95,13 +95,13 @@ nonisolated enum T3Code {
     /// that was stopped, it then searches everything the agent did for the reason, which can take over 10 seconds.
     static func threads(
         _ ids: Set<T3Thread.ID>,
-        projects: @Sendable (Set<T3Thread.ID>) async throws -> [T3Thread.ID: String],
-        list: @escaping @Sendable (String) async throws -> [T3Thread],
+        projects: @Sendable (Set<T3Thread.ID>) async throws -> [T3Thread.ID: T3Project],
+        list: @escaping @Sendable (T3Project) async throws -> [T3Thread],
     )
         async throws -> [T3Thread.ID: T3Thread]
     {
         var threads: [T3Thread.ID: T3Thread] = [:]
-        var missing: [T3Thread.ID: String] = try await projects(ids)
+        var missing: [T3Thread.ID: T3Project] = try await projects(ids)
         for _ in 1 ... 3 where !missing.isEmpty {
             for listed in try await Array(Set(missing.values)).concurrentMap(limit: 4, list) {
                 // A thread that changed in between can also be listed twice. The later page is newer.
