@@ -1,6 +1,6 @@
 # Commits
 
-An unpushed commit waits for the user. A pushed commit is settled.
+An unpushed commit waits for the user. A pushed commit is settled. The user reads the [diff](#diff) in the app and then pushes.
 
 ## Projects
 
@@ -22,6 +22,7 @@ An unpushed commit waits for the user. A pushed commit is settled.
 ## In progress
 
 - The unpushed commits that are not finished yet, with the status of their threads. The list starts collapsed and cannot be pushed.
+- An open group stays open while its agent adds or rewrites commits.
 
 ## Pushing
 
@@ -70,15 +71,17 @@ An unpushed commit waits for the user. A pushed commit is settled.
 
 ## Diff
 
+- A click on a commit opens it, everywhere except in the confirmation of a release.
 - When an agent amends the commit on screen, its page says that it was replaced, because Push sends the new one.
 - A commit shows its message and changed files. A merge shows what it changed on the branch it was merged into.
 - The file before the commit is on the left and the file after it on the right. Changed lines are next to the ones they replace. New and deleted files have only one side, so it gets the whole width.
 - Code has the colors of Xcode's default themes. The app knows the languages of the organization's repositories and shows all other files without colors.
-- Word Wrap in the toolbar decides whether long lines wrap, for all commits. Without it, every line is one row and both sides scroll sideways together. Lines with over 1,000 characters wrap anyway, because a text that wide cannot be drawn.
+- Word Wrap in the toolbar decides whether long lines wrap, for all commits. It starts turned on and is remembered. Without it, every line is one row and both sides scroll sideways together. Lines with over 1,000 characters wrap anyway, because a text that wide cannot be drawn.
 - Files with more than 1,000 changed lines start collapsed. A commit with a patch over 20 MB is not shown.
 
 ## Known gaps
 
+- When the commits of two threads alternate in a project, it has several groups in progress by the same thread. They open and close together, because the app remembers an open group by its threads.
 - A disabled project does not count as a user of a library branch.
 - Colors come from simple rules for each language, not from a compiler. Rare syntax, such as a regular expression with a quote in it, can get wrong colors. In JavaScript, a property named after a keyword, such as `type` in `{ type: 1 }`, looks like that keyword.
 - Without Word Wrap, a diff can be scrolled sideways past its longest line after the window got wider or the file with that line was collapsed. Measuring again at that moment could make the end of a long line unreachable.
