@@ -25,6 +25,8 @@ struct OtherBranchesSection: View {
 
         if !projects.isEmpty {
             Section {
+                // Disabling the selection of a group would disable it for its commits too. Its title has no tag, so it
+                // cannot be selected anyway.
                 DisclosureGroup(isExpanded: self.$isExpanded) {
                     switch self.threads {
                         case .known:
@@ -61,13 +63,11 @@ struct OtherBranchesSection: View {
                                     }
                                     .projectContextMenu(project, threads: makers)
                                 }
-                                .selectionDisabled()
                             }
                         } label: {
                             self.row(project.name, count: branches.reduce(0) { $0 + $1.commits.count })
                                 .projectContextMenu(project, threads: [])
                         }
-                        .selectionDisabled()
                     }
                 } label: {
                     SectionHeader(
@@ -75,7 +75,6 @@ struct OtherBranchesSection: View {
                         count: projects.flatMap(\.branches).reduce(0) { $0 + $1.commits.count },
                     )
                 }
-                .selectionDisabled()
             }
         }
     }

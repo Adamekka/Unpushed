@@ -30,6 +30,8 @@ struct InProgressSection: View {
 
         if !rows.isEmpty {
             Section {
+                // Disabling the selection of a group would disable it for its commits too. Its title has no tag, so it
+                // cannot be selected anyway.
                 DisclosureGroup(isExpanded: self.$isExpanded) {
                     ForEach(rows) { row in
                         DisclosureGroup {
@@ -40,7 +42,6 @@ struct InProgressSection: View {
                         } label: {
                             self.label(for: row.part, of: row.project)
                         }
-                        .selectionDisabled()
                     }
                 } label: {
                     SectionHeader(
@@ -48,7 +49,6 @@ struct InProgressSection: View {
                         count: rows.reduce(0) { $0 + $1.part.commits.count },
                     )
                 }
-                .selectionDisabled()
             }
         }
     }
