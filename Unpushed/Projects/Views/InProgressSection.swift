@@ -17,9 +17,16 @@ struct InProgressSection: View {
         }
     }
 
+    private struct Group: Hashable {
+        let project: Project.ID
+        /// Not a commit, or the group would close whenever its agent rewrites that one.
+        let threads: Set<T3Thread.ID>
+    }
+
     @Environment(ProjectStore.self) private var store: ProjectStore
     let search: String
     @State private var isExpanded: Bool = false
+    @State private var expandedGroups: Set<Group> = []
 
     var body: some View {
         // One list of all rows. With a list for each project inside another list, SwiftUI leaves an empty space instead
@@ -30,24 +37,27 @@ struct InProgressSection: View {
 
         if !rows.isEmpty {
             Section {
-                // Disabling the selection of a group would disable it for its commits too. Its title has no tag, so it
-                // cannot be selected anyway.
-                DisclosureGroup(isExpanded: self.$isExpanded) {
-                    ForEach(rows) { row in
-                        DisclosureGroup {
-                            ForEach(row.part.commits) { commit in
-                                CommitRow(commit: commit, projectName: nil)
-                                    .tag(ListSelection.commit(commit, project: row.project.id, section: .waiting))
-                            }
-                        } label: {
-                            self.label(for: row.part, of: row.project)
-                        }
-                    }
-                } label: {
+                ExpandableTitle(name: "In progress", isExpanded: self.$isExpanded) {
                     SectionHeader(
                         title: "In progress",
                         count: rows.reduce(0) { $0 + $1.part.commits.count },
                     )
+                }
+                if self.isExpanded {
+                    ForEach(rows) { row in
+                        let group: Group = .init(project: row.project.id, threads: Set(row.part.threads.map(\.id)))
+                        ExpandableTitle(name: row.project.name, isExpanded: self.$expandedGroups[contains: group]) {
+                            self.label(for: row.part, of: row.project)
+                        }
+                        if self.expandedGroups.contains(group) {
+                            ForEach(row.part.commits) { commit in
+                                CommitRow(commit: commit, projectName: nil)
+                                    .tag(ListSelection.commit(commit, project: row.project.id, section: .waiting))
+                            }
+                            .padding(.leading, 24)
+                        }
+                    }
+                    .padding(.leading, 12)
                 }
             }
         }

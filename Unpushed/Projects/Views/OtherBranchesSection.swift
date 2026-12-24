@@ -7,10 +7,16 @@
 import SwiftUI
 
 struct OtherBranchesSection: View {
+    private enum Group: Hashable {
+        case branch(OtherBranch.ID, project: Project.ID)
+        case project(Project.ID)
+    }
+
     @Environment(ProjectStore.self) private var store: ProjectStore
     let search: String
     @Binding var isExpanded: Bool
     let threads: Project.Threads
+    @State private var expandedGroups: Set<Group> = []
 
     var body: some View {
         let projects: [(project: Project, branches: [OtherBranch])] = self.store
@@ -25,57 +31,67 @@ struct OtherBranchesSection: View {
 
         if !projects.isEmpty {
             Section {
-                // Disabling the selection of a group would disable it for its commits too. Its title has no tag, so it
-                // cannot be selected anyway.
-                DisclosureGroup(isExpanded: self.$isExpanded) {
+                ExpandableTitle(name: "Other branches", isExpanded: self.$isExpanded) {
+                    SectionHeader(
+                        title: "Other branches",
+                        count: projects.flatMap(\.branches).reduce(0) { $0 + $1.commits.count },
+                    )
+                }
+                if self.isExpanded {
                     switch self.threads {
                         case .known:
                             EmptyView()
 
                         case .reading:
                             CheckingThreadsRow()
-                                .selectionDisabled()
+                                .padding(.leading, 24)
 
                         case let .unknown(problem):
                             ProblemButton(problem: problem)
-                                .selectionDisabled()
+                                .padding(.leading, 24)
                     }
                     ForEach(projects, id: \.project.id) { project, branches in
-                        DisclosureGroup {
-                            ForEach(branches) { branch in
-                                DisclosureGroup {
-                                    ForEach(branch.commits) { commit in
-                                        CommitRow(commit: commit, projectName: nil)
-                                            .tag(ListSelection.commit(
-                                                commit,
-                                                project: project.id,
-                                                section: .otherBranches,
-                                            ))
-                                    }
-                                } label: {
-                                    let makers: [T3Thread] = self.threads.makers(of: branch.commits)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        self.row(branch.name, count: branch.commits.count)
-                                        ForEach(makers) { thread in
-                                            T3ThreadRow(thread: thread, project: project)
-                                                .font(.caption)
-                                        }
-                                    }
-                                    .projectContextMenu(project, threads: makers)
-                                }
-                            }
-                        } label: {
+                        ExpandableTitle(
+                            name: project.name,
+                            isExpanded: self.$expandedGroups[contains: .project(project.id)],
+                        ) {
                             self.row(project.name, count: branches.reduce(0) { $0 + $1.commits.count })
                                 .projectContextMenu(project, threads: [])
                         }
+                        if self.expandedGroups.contains(.project(project.id)) {
+                            ForEach(branches) { branch in
+                                self.rows(of: branch, in: project)
+                            }
+                            .padding(.leading, 12)
+                        }
                     }
-                } label: {
-                    SectionHeader(
-                        title: "Other branches",
-                        count: projects.flatMap(\.branches).reduce(0) { $0 + $1.commits.count },
-                    )
+                    .padding(.leading, 12)
                 }
             }
+        }
+    }
+
+    @ContentBuilder
+    private func rows(of branch: OtherBranch, in project: Project) -> some View {
+        let group: Group = .branch(branch.id, project: project.id)
+        let makers: [T3Thread] = self.threads.makers(of: branch.commits)
+
+        ExpandableTitle(name: branch.name, isExpanded: self.$expandedGroups[contains: group]) {
+            VStack(alignment: .leading, spacing: 3) {
+                self.row(branch.name, count: branch.commits.count)
+                ForEach(makers) { thread in
+                    T3ThreadRow(thread: thread, project: project)
+                        .font(.caption)
+                }
+            }
+            .projectContextMenu(project, threads: makers)
+        }
+        if self.expandedGroups.contains(group) {
+            ForEach(branch.commits) { commit in
+                CommitRow(commit: commit, projectName: nil)
+                    .tag(ListSelection.commit(commit, project: project.id, section: .otherBranches))
+            }
+            .padding(.leading, 24)
         }
     }
 
