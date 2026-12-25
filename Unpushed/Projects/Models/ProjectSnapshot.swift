@@ -33,8 +33,8 @@ nonisolated struct ProjectSnapshot {
     let headID: Commit.ID?
     /// Commits on the checked-out branch that are not on GitHub, newest first.
     let waiting: [Commit]
-    /// Commits on GitHub that the checked-out branch does not have yet.
-    let behindCount: Int
+    /// Commits on GitHub that the checked-out branch does not have yet, newest first.
+    let incoming: [Commit]
     let uncommittedCount: Int
     let otherBranches: [OtherBranch]
     let environments: Environments
@@ -61,7 +61,7 @@ nonisolated struct ProjectSnapshot {
     var pushState: PushState {
         switch self.checkout {
             case let .branch(branch):
-                if self.behindCount > 0 {
+                if !self.incoming.isEmpty {
                     .behind(branch)
                 } else if branch.name == GitRepository.prodBranch {
                     .releaseOnly

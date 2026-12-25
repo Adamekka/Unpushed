@@ -131,6 +131,7 @@ struct ProjectStoreTests {
         }
         let store: ProjectStore = await self.startedStore(parent)
         #expect(store.behind.map(\.project.name) == ["Alarm", "Zebra"])
+        #expect(store.behind.map { $0.snapshot.incoming.map(\.subject) } == [["theirs"], ["theirs"]])
         #expect(store.waiting.isEmpty)
 
         let project: Project = store.behind[0].project
@@ -150,7 +151,7 @@ struct ProjectStoreTests {
         try await test.commit("mine")
         let store: ProjectStore = await self.startedStore(test.parent)
         #expect(store.behind.isEmpty)
-        #expect(store.waiting.map(\.snapshot.behindCount) == [1])
+        #expect(store.waiting.map { $0.snapshot.incoming.map(\.subject) } == [["theirs"]])
 
         store.pull(store.waiting[0].project)
         try await self.wait { store.projects[0].activity == .idle }

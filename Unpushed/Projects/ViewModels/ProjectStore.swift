@@ -87,7 +87,7 @@ final class ProjectStore {
     var behind: [(project: Project, snapshot: ProjectSnapshot)] {
         self.loaded
             .filter { project, snapshot in
-                snapshot.behindCount > 0 && project.finishedWork == nil && !project.isReadingThreads
+                !snapshot.incoming.isEmpty && project.finishedWork == nil && !project.isReadingThreads
             }
             .sorted { $0.project.name.localizedStandardCompare($1.project.name) == .orderedAscending }
     }
@@ -98,7 +98,7 @@ final class ProjectStore {
             guard
                 project.finishedWork == nil,
                 // The list of projects behind GitHub shows the push as well.
-                project.snapshot?.behindCount == 0,
+                project.snapshot?.incoming.isEmpty == true,
                 let run: PushRun = self.pushRuns[project.id],
                 // The page of staging and prod leads back to releases.
                 case .branch = run.destination else
@@ -497,7 +497,7 @@ final class ProjectStore {
 
             case .pull:
                 // A rebase checks out no branch until it ends, and then nothing counts as missing.
-                snapshot.checkout != .detached && snapshot.behindCount == 0
+                snapshot.checkout != .detached && snapshot.incoming.isEmpty
 
             case let .push(work, _):
                 !snapshot.waiting.contains(work.commits[0])
@@ -639,23 +639,24 @@ final class ProjectStore {
 
     private enum Action {
         case prepareRelease
-        case pull(ProjectSnapshot.LocalBranch, head: Commit.ID?)
+        case pull(Commit, ProjectSnapshot.LocalBranch, head: Commit.ID?)
         case push(UnpushedWork, ProjectSnapshot.LocalBranch)
         case release(Environments.Pair)
     }
 
-    /// Gets the new commits from GitHub and puts the unpushed ones on top of them.
+    /// Gets the commits from GitHub that are on screen and puts the unpushed ones on top of them.
     func pull(_ project: Project) {
         guard
             let snapshot: ProjectSnapshot = project.snapshot,
             case let .behind(branch) = snapshot.pushState,
+            let newest: Commit = snapshot.incoming.first,
             project.workInProgress == nil else
         {
             assertionFailure("Pull is only offered for a branch behind GitHub that no agent is working on.")
             return
         }
 
-        self.perform(.pull(branch, head: snapshot.headID), on: project)
+        self.perform(.pull(newest, branch, head: snapshot.headID), on: project)
     }
 
     /// Pushes the commits that are on screen.
@@ -780,8 +781,8 @@ final class ProjectStore {
                 case .prepareRelease:
                     return try await self.readReleaseCandidate(of: project)
 
-                case let .pull(branch, head):
-                    try await repository.pull(branch, head: head)
+                case let .pull(commit, branch, head):
+                    try await repository.pull(commit, of: branch, head: head)
                     return nil
 
                 case let .push(work, branch):

@@ -123,9 +123,9 @@ nonisolated struct GitRepository {
             detachedWorktrees: detachedWorktrees,
         )
         async let environments: Environments = self.environments(references: references)
-        async let behindCount: Int = pushed.asyncMap { pushed in
-            try await self.count([pushed] + (status.head.map { ["--not", $0] } ?? []))
-        } ?? 0
+        async let incoming: [Commit] = pushed.asyncMap { pushed in
+            try await self.log([pushed] + (status.head.map { ["--not", $0] } ?? []))
+        } ?? []
         async let settled: [Commit] = pushed
             .asyncMap { try await self.log(["--max-count=\(Self.settledCount)", $0]) } ?? []
 
@@ -143,7 +143,7 @@ nonisolated struct GitRepository {
             checkout: checkout,
             headID: status.head,
             waiting: waiting,
-            behindCount: behindCount,
+            incoming: incoming,
             uncommittedCount: status.uncommittedCount,
             otherBranches: otherBranches,
             environments: environments,
@@ -221,17 +221,17 @@ nonisolated struct GitRepository {
         }
     }
 
-    /// Puts the unpushed commits on top of the ones on GitHub. When Git cannot do that, everything stays as it was.
+    /// Puts the unpushed commits on top of `commit` from GitHub. When Git cannot do that, everything stays as it was.
     ///
-    /// `head` is the newest commit that was listed. A later one can be from an agent that still works on it.
-    func pull(_ branch: ProjectSnapshot.LocalBranch, head: Commit.ID?) async throws {
-        try await self.fetch()
+    /// `commit` is the newest one on GitHub that was listed. The user has not seen a later one yet. `head` is the
+    /// newest
+    /// one on this Mac that was listed. A later one can be from an agent that still works on it.
+    func pull(_ commit: Commit, of branch: ProjectSnapshot.LocalBranch, head: Commit.ID?) async throws {
+        let isOnGitHub: Bool = try await self.isOnGitHub(commit, branch: branch.name)
         let status: Status = try await self.status()
-        guard status.branch == branch.name, status.head == head else {
+        guard isOnGitHub, status.branch == branch.name, status.head == head else {
             throw ChangedMeanwhile()
         }
-
-        let upstream: String = "refs/remotes/origin/\(branch.name)"
 
         func rebase() async throws {
             do {
@@ -242,7 +242,7 @@ nonisolated struct GitRepository {
                         "--no-autostash",
                         // Keeps the age of the commits, which also tells which thread made them.
                         "--committer-date-is-author-date",
-                        upstream,
+                        commit.id,
                     ],
                     in: self.directory,
                     timeLimit: .unlimited,
@@ -267,7 +267,7 @@ nonisolated struct GitRepository {
             }
         }
 
-        let hasUnpushed: Bool = try await head.asyncMap { try await self.count([$0, "--not", upstream]) > 0 } ?? false
+        let hasUnpushed: Bool = try await head.asyncMap { try await self.count([$0, "--not", commit.id]) > 0 } ?? false
         // Stopped halfway, Git would leave the project between two states. Neither Stop nor a time limit reaches a task
         // of its own.
         try await Task {
@@ -276,7 +276,7 @@ nonisolated struct GitRepository {
             } else {
                 // Unlike a rebase, this works while other files have uncommitted changes.
                 try await self.git.run(
-                    ["merge", "--ff-only", "--quiet", upstream],
+                    ["merge", "--ff-only", "--quiet", commit.id],
                     in: self.directory,
                     timeLimit: .unlimited,
                 )

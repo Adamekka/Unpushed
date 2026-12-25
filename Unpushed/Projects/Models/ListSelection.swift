@@ -7,6 +7,7 @@
 nonisolated enum ListSelection: Hashable {
     /// Where the commit is listed. The same commit can be both settled and on another branch.
     enum Section: Hashable {
+        case incoming
         case otherBranches
         case settled
         case waiting

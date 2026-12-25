@@ -12,16 +12,20 @@ struct BehindSection: View {
     let search: String
 
     var body: some View {
-        let behind: [(project: Project, snapshot: ProjectSnapshot)] = self.store.behind.filter { project, _ in
-            self.search.isEmpty || project.name.localizedStandardContains(self.search)
-        }
+        let behind: [(project: Project, snapshot: ProjectSnapshot, incoming: [Commit])] = self.store
+            .behind
+            .compactMap { project, snapshot in
+                let incoming: [Commit] = snapshot.incoming.filter { $0.matches(self.search, in: project) }
+                return incoming.isEmpty ? nil : (project, snapshot, incoming)
+            }
 
         if !behind.isEmpty {
             Section("Behind GitHub") {
-                ForEach(behind, id: \.project.id) { project, snapshot in
+                ForEach(behind, id: \.project.id) { project, snapshot, incoming in
                     ProjectHeader(project: project, snapshot: snapshot, threads: project.unpushedThreads) {
                         PullButton(project: project, snapshot: snapshot)
                     }
+                    IncomingCommitRows(project: project, commits: incoming)
                 }
             }
         }

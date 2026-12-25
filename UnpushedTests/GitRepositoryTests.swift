@@ -27,7 +27,7 @@ struct GitRepositoryTests {
         #expect(before.waiting.map(\.subject) == ["third", "second"])
         #expect(before.settled.map(\.subject) == ["first"])
         #expect(before.uncommittedCount == 1)
-        #expect(before.behindCount == 0)
+        #expect(before.incoming.isEmpty)
 
         try await test.repository.push(before.waiting[0], of: branch) { _ in /* The output does not matter here. */ }
         let after: ProjectSnapshot = try await test.repository.snapshot()
@@ -186,14 +186,14 @@ struct GitRepositoryTests {
     }
 
     @Test
-    func `counts commits that are only on GitHub`() async throws {
+    func `lists commits that are only on GitHub`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")
         try await test.commit("second")
         try await test.run("push", "--set-upstream", "origin", "main")
         try await test.run("reset", "--hard", "HEAD~1")
 
-        #expect(try await test.repository.snapshot().behindCount == 1)
+        #expect(try await test.repository.snapshot().incoming.map(\.subject) == ["second"])
     }
 
     // MARK: - Pulling
@@ -211,7 +211,7 @@ struct GitRepositoryTests {
         let before: ProjectSnapshot = try await test.repository.snapshot()
         #expect(before.pushState == .behind(self.main))
 
-        try await test.repository.pull(self.main, head: before.headID)
+        try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
 
         let after: ProjectSnapshot = try await test.repository.snapshot()
         #expect(after.pushState == .ready(self.main))
@@ -220,22 +220,70 @@ struct GitRepositoryTests {
         #expect(try await test.run("log", "--format=%s") == "mine\ntheirs\nfirst")
     }
 
+    @Test(arguments: [true, false])
+    func `pulls only the commits that were shown`(hasUnpushedCommit: Bool) async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("shown", changing: "shown.txt")
+        if hasUnpushedCommit {
+            try test.write("mine", to: "mine.txt")
+            try await test.run("add", "--all")
+            try await test.run("commit", "--message", "mine")
+        }
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        // Someone else pushes another commit, which this clone does not know yet.
+        let other: URL = test.parent.url.appending(path: "other clone")
+        try await test.run(
+            "clone",
+            "--quiet",
+            "--branch",
+            "main",
+            test.gitHub.path(percentEncoded: false),
+            other.path(percentEncoded: false),
+        )
+        for command in [["commit", "--allow-empty", "--message", "later"], ["push", "origin", "main"]] {
+            try await test.git.run(command, in: other, timeLimit: .seconds(30))
+        }
+
+        try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+
+        let after: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(after.waiting.map(\.subject) == (hasUnpushedCommit ? ["mine"] : []))
+        #expect(after.incoming.map(\.subject) == ["later"])
+        #expect(try await test.run("log", "--format=%s").hasSuffix("shown\nfirst"))
+    }
+
+    @Test
+    func `does not pull a commit that was removed from GitHub`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("push", "origin", "main")
+        try await test.commitOnGitHub("removed", changing: "removed.txt")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        try await test.git.run(["update-ref", "refs/heads/main", "main~1"], in: test.gitHub, timeLimit: .seconds(30))
+
+        await #expect(throws: GitRepository.ChangedMeanwhile.self) {
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+        #expect(try await test.repository.snapshot().headID == before.headID)
+    }
+
     @Test
     func `changes nothing when the commits conflict with the ones on GitHub`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")
         try await test.commitOnGitHub("theirs", changing: "file.txt")
         try await test.commit("mine")
-        let head: Commit.ID? = try await test.repository.snapshot().headID
+        let before: ProjectSnapshot = try await test.repository.snapshot()
 
         let conflict: GitRepository.PullConflict? = await #expect(throws: GitRepository.PullConflict.self) {
-            try await test.repository.pull(self.main, head: head)
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
         }
 
         #expect(conflict?.files == ["file.txt"])
         #expect(try await test.run("status", "--porcelain").isEmpty)
         let after: ProjectSnapshot = try await test.repository.snapshot()
-        #expect(after.headID == head)
+        #expect(after.headID == before.headID)
         #expect(after.pushState == .behind(self.main))
     }
 
@@ -248,16 +296,16 @@ struct GitRepositoryTests {
             try await test.commit("mine")
         }
         try test.write("edited", to: "file.txt")
-        let head: Commit.ID? = try await test.repository.snapshot().headID
+        let before: ProjectSnapshot = try await test.repository.snapshot()
 
         do {
-            try await test.repository.pull(self.main, head: head)
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
             #expect(!hasUnpushedCommit)
-            #expect(try await test.repository.snapshot().behindCount == 0)
+            #expect(try await test.repository.snapshot().incoming.isEmpty)
         } catch let failure as GitFailure {
             #expect(hasUnpushedCommit)
             #expect(failure.output.contains("You have unstaged changes"))
-            #expect(try await test.repository.snapshot().headID == head)
+            #expect(try await test.repository.snapshot().headID == before.headID)
         }
 
         #expect(try await test.run("diff").contains("+edited"))
@@ -268,12 +316,12 @@ struct GitRepositoryTests {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")
         try await test.commitOnGitHub("theirs", changing: "theirs.txt")
-        let shown: Commit.ID? = try await test.repository.snapshot().headID
+        let shown: ProjectSnapshot = try await test.repository.snapshot()
         try await test.commit("agent")
         let head: Commit.ID? = try await test.repository.snapshot().headID
 
         await #expect(throws: GitRepository.ChangedMeanwhile.self) {
-            try await test.repository.pull(self.main, head: shown)
+            try await test.repository.pull(shown.incoming[0], of: self.main, head: shown.headID)
         }
         #expect(try await test.repository.snapshot().headID == head)
     }
@@ -284,13 +332,13 @@ struct GitRepositoryTests {
         try await test.commit("first")
         try await test.commitOnGitHub("theirs", changing: "file.txt")
         try await test.commit("mine")
-        let shown: Commit.ID? = try await test.repository.snapshot().headID
+        let shown: ProjectSnapshot = try await test.repository.snapshot()
         await #expect(throws: GitFailure.self) {
             try await test.run("rebase", "origin/main")
         }
 
         await #expect(throws: GitRepository.ChangedMeanwhile.self) {
-            try await test.repository.pull(self.main, head: shown)
+            try await test.repository.pull(shown.incoming[0], of: self.main, head: shown.headID)
         }
         #expect(try await test.run("status").contains("You are currently rebasing"))
     }
@@ -301,7 +349,7 @@ struct GitRepositoryTests {
         try await test.commit("first")
         try await test.commitOnGitHub("theirs", changing: "file.txt")
         try await test.commit("mine")
-        let head: Commit.ID? = try await test.repository.snapshot().headID
+        let shown: ProjectSnapshot = try await test.repository.snapshot()
 
         // Starts the other rebase right before the one of the app, after the app checked the project.
         let path: String = try #require(TestRepository.environment["PATH"])
@@ -330,7 +378,7 @@ struct GitRepositoryTests {
         )
 
         await #expect(throws: GitRepository.ChangedMeanwhile.self) {
-            try await repository.pull(self.main, head: head)
+            try await repository.pull(shown.incoming[0], of: self.main, head: shown.headID)
         }
         #expect(try await test.run("status").contains("You are currently rebasing"))
     }
@@ -344,7 +392,8 @@ struct GitRepositoryTests {
         try await test.run("rm", "--cached", "--quiet", "file.txt")
         try FileManager.default.removeItem(at: test.directory.appending(path: "file.txt"))
 
-        try await test.repository.pull(self.main, head: nil)
+        let shown: ProjectSnapshot = try await test.repository.snapshot()
+        try await test.repository.pull(shown.incoming[0], of: self.main, head: nil)
 
         #expect(try await test.repository.snapshot().settled.map(\.subject) == ["first"])
     }

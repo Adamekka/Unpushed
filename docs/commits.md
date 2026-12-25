@@ -52,6 +52,8 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 ## Pulling
 
 - Every project whose checked-out branch lacks commits from GitHub offers Pull, and its button says how many. Projects with waiting commits offer it there. All others are listed under Behind GitHub.
+- The commits from GitHub are listed below the project with an arrow pointing down, so the user can read them before pulling.
+- Pull brings exactly the listed commits. The ones that reached GitHub since then are listed afterwards, for the next pull. If a listed one was removed from GitHub, nothing is pulled.
 - Pull moves the branch forward. Unpushed commits are rebased on top of GitHub's and keep their dates. The app never creates a merge commit.
 - When the unpushed commits conflict with GitHub's, the project goes back to how it was, and the app names the files.
 - Uncommitted changes always stay. With unpushed commits, Git refuses to pull while tracked files have some. Without unpushed commits, it refuses only when the pull changes the same files.
@@ -92,6 +94,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - When an agent amends a commit while a pre-push hook is running, the listed commit is still pushed. Checking again after the hook is not possible, because Git itself continues with the push.
 - A message that a push was refused or a check failed can stay after its commits reached GitHub: when an agent amended them just before Push, or someone pushed them from a terminal while the check was running. It goes away when it is dismissed or at the next push.
 - When commits were removed from a branch on GitHub, the copies on this Mac count as unpushed. Pushing or pulling adds them back. When they were changed there instead, a pull can report a conflict between the old and the new version. `git pull --rebase` leaves the old versions out.
+- When the unpushed commits reach GitHub some other way between listing and Pull, for example through a pull request, they are listed as both unpushed and incoming after it. The next pull removes the copies, and Push is unavailable until then.
 - An agent without unpushed commits can work in a project while it is pulled. The app cannot tell, because it only looks for the threads of commits.
 - Pull replaces an unpushed merge commit with the commits it merged, the same as `git pull --rebase`.
 - Quitting in the moment a pull runs into a conflict leaves the rebase unfinished. The same happens when another Git command locks the project in that moment. The commits are then under "Other branches", and `git rebase --abort` undoes it.

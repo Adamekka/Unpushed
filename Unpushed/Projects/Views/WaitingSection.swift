@@ -11,10 +11,13 @@ struct WaitingSection: View {
     let search: String
 
     var body: some View {
-        let waiting: [(work: UnpushedWork, parts: [UnpushedWork.Part])] = self.store.waiting.compactMap { work in
-            let parts: [UnpushedWork.Part] = work.parts(matching: self.search)
-            return parts.isEmpty ? nil : (work, parts)
-        }
+        let waiting: [(work: UnpushedWork, parts: [UnpushedWork.Part], incoming: [Commit])] = self.store
+            .waiting
+            .compactMap { work in
+                let parts: [UnpushedWork.Part] = work.parts(matching: self.search)
+                let incoming: [Commit] = work.snapshot.incoming.filter { $0.matches(self.search, in: work.project) }
+                return parts.isEmpty && incoming.isEmpty ? nil : (work, parts, incoming)
+            }
         let pushes: [Project] = self.store.pushesOfUnfinishedWork.filter { project in
             self.search.isEmpty || project.name.localizedStandardContains(self.search)
         }
@@ -45,15 +48,15 @@ struct WaitingSection: View {
                 .projectContextMenu(project, threads: project.unpushedThreads)
                 .selectionDisabled()
             }
-            ForEach(waiting, id: \.work.id) { work, parts in
-                WaitingProjectRows(work: work, parts: parts)
+            ForEach(waiting, id: \.work.id) { work, parts, incoming in
+                WaitingProjectRows(work: work, parts: parts, incoming: incoming)
             }
         } header: {
             if self.store.isReadingThreads {
                 // Some of the commits are not counted yet.
                 Text("Waiting")
             } else {
-                SectionHeader(title: "Waiting", count: waiting.reduce(0) { $0 + $1.work.commits.count })
+                SectionHeader(title: "Waiting", count: waiting.flatMap(\.parts).reduce(0) { $0 + $1.commits.count })
             }
         }
     }
