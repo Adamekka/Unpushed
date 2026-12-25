@@ -86,24 +86,40 @@ struct T3CodeTests {
         }
         // Only the columns the app reads.
         let sql: String = """
-            CREATE TABLE orchestration_v2_projection_threads (thread_id, payload_json);
+            CREATE TABLE orchestration_v2_projection_threads (thread_id, project_id, payload_json);
+            CREATE TABLE projection_projects (project_id, workspace_root);
             CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, requested_at, completed_at);
             CREATE TABLE orchestration_v2_projection_turn_items
                 (ordinal INTEGER PRIMARY KEY, run_id, type, status, updated_at, payload_json);
+            INSERT INTO projection_projects VALUES ('app', '/Coding/App'), ('other', '/Coding/Other');
             INSERT INTO orchestration_v2_projection_threads VALUES
-                ('A', '{"lineage": {"parentThreadId": null, "relationshipToParent": null}}'),
-                ('B', '{"lineage": {"parentThreadId": "A", "relationshipToParent": "fork"}}'),
-                ('Helper', '{"lineage": {"parentThreadId": "A", "relationshipToParent": "subagent"}}'),
-                ('Helper of Helper',
+                ('A', 'app', '{"lineage": {"parentThreadId": null, "relationshipToParent": null}}'),
+                ('B', 'other', '{"lineage": {"parentThreadId": "A", "relationshipToParent": "fork"}}'),
+                ('Helper', 'app', '{"lineage": {"parentThreadId": "A", "relationshipToParent": "subagent"}}'),
+                ('Helper of Helper', 'app',
                     '{"lineage": {"parentThreadId": "Helper", "relationshipToParent": "subagent"}}');
+            INSERT INTO orchestration_v2_projection_threads VALUES ('C', 'other', '{}');
             INSERT INTO orchestration_v2_projection_runs VALUES
+                ('C', 'C', '\(time(0))', '\(time(500))'),
                 ('A', 'A', '\(time(0))', '\(time(500))'), ('B', 'B', '\(time(0))', NULL),
                 ('Helper of Helper', 'Helper of Helper', '\(time(600))', '\(time(700))');
             \(command("A", "git commit -m one", "[main 1111111] one", from: 9, to: 11))
             \(command("B", "git commit -m other", "[main 9999999] other", from: 9, to: 11))
             \(command("B", "git log", "1111111 one", from: 20, to: 21))
-            \(command("B", "git commit --quiet", "", from: 100, to: 102))
+            \(command("B", "cd /Coding/App && git commit --quiet", "", from: 100, to: 102))
             \(command("A", "swift test", "", from: 99, to: 200))
+            -- Quiet commands of two threads at the same moment, in this order: only the thread is of the project, only
+            -- the command names it, both say the same thread, nothing tells them apart, and none worked in the project.
+            \(command("A", "git rebase", "", from: 210, to: 212))
+            \(command("B", "cd /Coding/App-Site && git rebase", "", from: 210, to: 212))
+            \(command("A", "git rebase", "", from: 220, to: 222))
+            \(command("B", "cd /Coding/App && git rebase", "", from: 220, to: 222))
+            \(command("A", "cd /Coding/App && git rebase", "", from: 230, to: 232))
+            \(command("B", "git -C ../App log; git merge", "", from: 230, to: 232))
+            \(command("B", "git -C App rebase", "", from: 240, to: 242))
+            \(command("C", "git -C App rebase", "", from: 240, to: 242))
+            \(command("B", "git rebase", "", from: 250, to: 252))
+            \(command("C", "git rebase", "", from: 250, to: 252))
             -- A question stays open until the user answers it.
             INSERT INTO orchestration_v2_projection_turn_items VALUES (
                 NULL, 'B', 'dynamic_tool', 'running', '\(time(390))',
@@ -120,7 +136,14 @@ struct T3CodeTests {
         )
 
         func commit(_ id: String, authored: TimeInterval, committed: TimeInterval) -> Commit {
-            .init(id: id, author: "Test", authorDate: start + authored, date: start + committed, subject: id)
+            .init(
+                id: id,
+                repository: URL(filePath: "/Coding/App", directoryHint: .isDirectory),
+                author: "Test",
+                authorDate: start + authored,
+                date: start + committed,
+                subject: id,
+            )
         }
         let findings: [Commit.ID: T3Database.Finding] = try await T3Database(file: file).makers(of: [
             commit("1111111aaa", authored: 10, committed: 10),
@@ -133,6 +156,11 @@ struct T3CodeTests {
             commit("5555555aaa", authored: 650, committed: 650),
             // T3 Code recorded the command a little late.
             commit("6666666aaa", authored: 800, committed: 800),
+            commit("own thread", authored: 211, committed: 211),
+            commit("named", authored: 221, committed: 221),
+            commit("own thread and named", authored: 231, committed: 231),
+            commit("either", authored: 241, committed: 241),
+            commit("elsewhere", authored: 251, committed: 251),
         ])
         #expect(findings.mapValues(\.makers) == [
             "1111111aaa": ["A"],
@@ -142,6 +170,11 @@ struct T3CodeTests {
             // The user does not know the threads agents start for a part of their work.
             "5555555aaa": ["A"],
             "6666666aaa": ["B"],
+            "own thread": ["A"],
+            "named": ["B"],
+            "own thread and named": ["A"],
+            "either": ["B", "C"],
+            "elsewhere": [],
         ])
         #expect(Set(findings.filter(\.value.isCertain).map(\.key)) == ["1111111aaa", "5555555aaa", "6666666aaa"])
     }
@@ -203,7 +236,14 @@ struct T3CodeTests {
     @Test
     func `says when the database cannot be read`() async throws {
         let parent: TestDirectory = try .init()
-        let commit: Commit = .init(id: "1111111", author: "Test", authorDate: .now, date: .now, subject: "one")
+        let commit: Commit = .init(
+            id: "1111111",
+            repository: URL(filePath: "/App"),
+            author: "Test",
+            authorDate: .now,
+            date: .now,
+            subject: "one",
+        )
         await #expect(throws: T3Database.Failure.self) {
             try await T3Database(file: parent.url.appending(path: "missing.sqlite")).makers(of: [commit])
         }
@@ -221,7 +261,14 @@ struct T3CodeTests {
         for suffix in ["-shm", "-wal"] {
             try? FileManager.default.removeItem(at: parent.url.appending(path: "state.sqlite\(suffix)"))
         }
-        let commit: Commit = .init(id: "1111111", author: "Test", authorDate: .now, date: .now, subject: "one")
+        let commit: Commit = .init(
+            id: "1111111",
+            repository: URL(filePath: "/App"),
+            author: "Test",
+            authorDate: .now,
+            date: .now,
+            subject: "one",
+        )
         await #expect(throws: T3Code.NotRunning.self) {
             try await T3Database(file: file).makers(of: [commit])
         }

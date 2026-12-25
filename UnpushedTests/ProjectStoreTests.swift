@@ -537,7 +537,14 @@ struct ProjectStoreTests {
     func `finds the threads of branches until the list is closed`() async throws {
         let parent: TestDirectory = try .init()
         let commits: [Commit] = ["second", "first", "by hand"].map { subject in
-            .init(id: subject, author: "Test", authorDate: .now, date: .now, subject: subject)
+            .init(
+                id: subject,
+                repository: URL(filePath: "/App"),
+                author: "Test",
+                authorDate: .now,
+                date: .now,
+                subject: subject,
+            )
         }
         let thread: T3Thread = .init(testing: "Alarm", .running, isSettled: false)
         var failure: any Error? = nil

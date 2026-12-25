@@ -783,6 +783,7 @@ nonisolated struct GitRepository: Equatable {
                 fields[0],
                 Commit(
                     id: fields[1],
+                    repository: self.directory,
                     author: fields[2],
                     authorDate: Date(timeIntervalSince1970: authorSeconds),
                     date: Date(timeIntervalSince1970: seconds),

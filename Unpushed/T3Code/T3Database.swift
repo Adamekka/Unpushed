@@ -99,12 +99,35 @@ nonisolated struct T3Database {
             return try parents.first.map(top) ?? threadID
         }
 
+        // The threads that worked in the project of the commit, as far as anything tells. `candidates` says whether
+        // their command names it.
+        func threadsInProject(of commit: Commit, among candidates: [T3Thread.ID: Bool]) throws -> Set<T3Thread.ID> {
+            let naming: Set<T3Thread.ID> = .init(candidates.filter(\.value).keys)
+            let own: Set<T3Thread.ID> = try Set(candidates.keys).filter { id in
+                try Self.rows(
+                    of: """
+                        SELECT projects.workspace_root
+                        FROM orchestration_v2_projection_threads AS threads
+                        JOIN projection_projects AS projects ON projects.project_id = threads.project_id
+                        WHERE threads.thread_id = ?1
+                        """,
+                    with: [id],
+                    in: database,
+                    until: { _ in false },
+                    transform: { row in try URL(filePath: row.required(0), directoryHint: .isDirectory) },
+                )
+                .contains(commit.repository)
+            }
+            return [naming.intersection(own), naming, own].first { !$0.isEmpty } ?? []
+        }
+
         func finding(for commit: Commit, at date: Date) throws -> Finding {
             // Git leaves out the fraction of the second, and T3 Code can record a command shortly after it started.
             let start: String = Self.text(date)
             let end: String = Self.text(date.addingTimeInterval(2))
-            var mentioning: Set<T3Thread.ID> = []
-            var committing: Set<T3Thread.ID> = []
+            // The threads with such a command, and whether it also names the project.
+            var mentioning: [T3Thread.ID: Bool] = [:]
+            var committing: [T3Thread.ID: Bool] = [:]
             for run in runs where run.start <= end && run.end.map({ $0 >= start }) != false {
                 try Task.checkCancellation()
                 // The commands that were running at that time.
@@ -123,19 +146,25 @@ nonisolated struct T3Database {
                     until: { row in try row.required(2) > end },
                     transform: { row in try (row.required(0) == "1", row.optional(1) ?? "") },
                 )
-                if commands.contains(where: \.isMentioning) {
-                    mentioning.insert(run.threadID)
-                }
-                if
-                    commands
-                        .contains(where: { $0.input.contains(/\b(am|cherry-pick|commit|merge|pull|rebase|revert)\b/) })
-                {
-                    committing.insert(run.threadID)
+                for (isMentioning, input) in commands {
+                    let isNaming: Bool = Self.names(commit.repository.lastPathComponent, in: input)
+                    if isMentioning {
+                        mentioning[run.threadID] = mentioning[run.threadID] == true || isNaming
+                    }
+                    if input.contains(/\b(am|cherry-pick|commit|merge|pull|rebase|revert)\b/) {
+                        committing[run.threadID] = committing[run.threadID] == true || isNaming
+                    }
                 }
             }
-            // Git usually prints the new commit. A quiet command only has the time and its name.
-            return try Finding(
-                makers: Set((mentioning.isEmpty ? committing : mentioning).map(top)),
+            // Git usually prints the new commit. A quiet command only has the time and its name. Many agents work at
+            // the
+            // same moment, and a script for another project can have a word such as "merge" in it too.
+            let candidates: [T3Thread.ID: Bool] = try .init(
+                (mentioning.isEmpty ? committing : mentioning).map { id, isNaming in try (top(of: id), isNaming) },
+            ) { $0 || $1 }
+            let makers: Set<T3Thread.ID> = try threadsInProject(of: commit, among: candidates)
+            return Finding(
+                makers: makers.isEmpty && !mentioning.isEmpty ? Set(candidates.keys) : makers,
                 isCertain: !mentioning.isEmpty,
             )
         }
@@ -150,6 +179,16 @@ nonisolated struct T3Database {
                 : last
         }
         return findings
+    }
+
+    /// Whether a command names the project, for example in a path. "Demo" is not in "Demo-Site".
+    private static func names(_ project: String, in input: String) -> Bool {
+        func isPartOfName(_ character: Character?) -> Bool {
+            character.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" } ?? false
+        }
+        return input.ranges(of: project).contains { range in
+            !isPartOfName(input[..<range.lowerBound].last) && !isPartOfName(input[range.upperBound...].first)
+        }
     }
 
     /// Finds the projects of the threads that are neither archived nor deleted. Leaves out all others.

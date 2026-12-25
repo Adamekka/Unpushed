@@ -17,7 +17,7 @@ The app shows which T3 Code thread made each unpushed commit, and offers only fi
 
 ## Finding the thread of a commit
 
-- T3 Code does not record which commits a thread made. The app looks in T3 Code's internal database for the agent's command that was running when the commit was made. A command that mentions the commit wins over one that only ran Git at that moment.
+- T3 Code does not record which commits a thread made. The app looks in T3 Code's internal database for the agent's command that was running when the commit was made. A command that mentions the commit wins over one that only ran Git at that moment. That one has to name the commit's project, or its thread has to belong to it, because agents work in many projects at the same time. When several threads are left, the one with both of these wins.
 - A commit that was rebased later outside T3 Code is found by the time it was first made.
 - The database is only read. Titles and statuses come from T3 Code's own command-line tool.
 - The user chose this over a Git hook that writes the thread into each commit, because it changes neither the global Git settings nor the commits, and it also works for existing commits. The price is that an update of T3 Code can break it.
@@ -32,8 +32,8 @@ The app shows which T3 Code thread made each unpushed commit, and offers only fi
 
 ## Known gaps
 
-- About 1 in 300 commits of agents is not matched. It is listed as waiting without a thread, even while its agent works.
-- When agents of two threads ran Git at the same moment and neither printed the commit, both threads are shown and both have to finish. That is about 2 in 100 commits.
+- About 2 in 100 commits of agents are not matched, mostly because Git printed nothing and nothing says in which project the agent worked. They are listed as waiting without a thread, even while their agent works.
+- When agents of two threads ran Git in the same project at the same moment and neither printed the commit, both threads are shown and both have to finish. That is about 3 in 1,000 commits.
 - When a thread rebases commits of another thread, they count as its own, even while the other one still works. The time a commit was first made is a weaker hint, because the commit had another SHA then, so using both would often hold back finished work.
 - After the app was hidden, the threads of library branches and other branches can take another minute to catch up.
 - A status can be a minute old. A thread that continued in that minute can still be listed as finished.
