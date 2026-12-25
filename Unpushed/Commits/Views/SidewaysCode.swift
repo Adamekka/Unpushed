@@ -12,21 +12,20 @@ import SwiftUI
 /// step.
 struct SidewaysCode<Code: View>: View {
     let scroll: SidewaysScroll
-    let code: Code
+    let codeWidth: CGFloat
+    /// The width of the place.
+    let width: CGFloat
+    @ContentBuilder let code: Code
 
     var body: some View {
         self.code
-            .fixedSize()
-            .onGeometryChange(for: CGFloat.self) { geometry in
-                geometry.size.width - (geometry.bounds(of: .named("place"))?.width ?? 0)
-            } action: { overflow in
-                self.scroll.makeRoom(for: overflow)
-            }
             .offset(x: -self.scroll.offset)
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .coordinateSpace(.named("place"))
+            .frame(width: self.width, alignment: .leading)
             .clipped()
             // The hidden part lies over the other side. Without this, a click there would select it.
             .contentShape(.rect)
+            .onChange(of: self.codeWidth - self.width, initial: true) { _, overflow in
+                self.scroll.makeRoom(for: overflow)
+            }
     }
 }

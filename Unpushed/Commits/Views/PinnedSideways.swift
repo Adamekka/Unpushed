@@ -19,6 +19,7 @@ struct PinnedSideways: ViewModifier {
             // The width of the container includes a scroll bar that is always visible. A page that wide does not fit
             // next to the bar, and the window can then grow without end.
             .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in width - self.scrollBarWidth }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { self.scroll.pageWidth = $0 }
             .offset(x: self.scroll.offset)
             // The bar is hidden when the whole commit fits, and the page is then too narrow by its width. Without that
             // width, the end of the longest line could not be reached.

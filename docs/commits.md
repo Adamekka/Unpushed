@@ -79,6 +79,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - The file before the commit is on the left and the file after it on the right. Changed lines are next to the ones they replace. New and deleted files have only one side, so it gets the whole width.
 - Code has the colors of Xcode's default themes. The app knows the languages of the organization's repositories and shows all other files without colors.
 - Word Wrap in the toolbar decides whether long lines wrap, for all commits. It starts turned on and is remembered. Without it, every line is one row and both sides scroll sideways together. Lines with over 1,000 characters wrap anyway, because a text that wide cannot be drawn.
+- A diff scrolls smoothly, also while other programs use the whole CPU. Each line is therefore drawn as a picture. Its text can be selected once the pointer rests on it for a tenth of a second. VoiceOver reads each line with its number and whether it was added or removed.
 - Files with more than 1,000 changed lines start collapsed. A commit with a patch over 20 MB is not shown.
 
 ## Known gaps
@@ -87,6 +88,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - A disabled project does not count as a user of a library branch.
 - Colors come from simple rules for each language, not from a compiler. Rare syntax, such as a regular expression with a quote in it, can get wrong colors. In JavaScript, a property named after a keyword, such as `type` in `{ type: 1 }`, looks like that keyword.
 - Without Word Wrap, a diff can be scrolled sideways past its longest line after the window got wider or the file with that line was collapsed. Measuring again at that moment could make the end of a long line unreachable.
+- Without Word Wrap, a line with a tab after about 48 characters overlaps other lines once the pointer rests on it, because SwiftUI has only twelve tab stops. None of the organization's projects has such a line.
 - After scrolling quickly through thousands of lines, a diff scrolls slowly for a while, because SwiftUI keeps the lines it has shown.
 - When the changed files of a commit have over 5 MB together, the colors depend only on the lines in the diff. A part that starts inside a long string or comment can then get wrong colors.
 - Pre-push hooks check the project's folder, which also has the work in progress on top of the pushed commits. Unfinished work can therefore fail the push of finished commits, or hide that they fail on their own.
