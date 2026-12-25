@@ -32,6 +32,9 @@ nonisolated struct Problem: Hashable, Identifiable {
             case let failure as T3Code.Failure:
                 failure.output
 
+            case is T3Code.NotRunning:
+                "T3 Code is closed. Its threads can only be read while it is open."
+
             case let failure as T3Database.Failure:
                 failure.reason
 

@@ -45,6 +45,9 @@ final class ProjectStore {
         -> [Commit.ID: [T3Thread]]
     @ObservationIgnored private let logger: Logger = .init(subsystem: "com.adamekka.Unpushed", category: "projects")
     @ObservationIgnored private var loginEnvironment: [String: String] = [:]
+    /// What T3 Code last said about each commit since the app started. It stays when a project has nothing unpushed for
+    /// a while or T3 Code does not answer once.
+    @ObservationIgnored private var lastKnownThreads: [Commit.ID: [T3Thread]] = [:]
     @ObservationIgnored private var unrelatedClones: Set<URL> = []
     @ObservationIgnored private var watcher: RepositoryWatcher? = nil
     @ObservationIgnored private var refreshes: [Project.ID: Task<Void, Never>] = [:]
@@ -124,7 +127,20 @@ final class ProjectStore {
 
     /// Why finished work cannot be told from unfinished. All projects ask the same T3 Code, so one reason is enough.
     var threadsProblem: Problem? {
-        self.projects.lazy.compactMap(\.threads.problem).first
+        let unread: [Project] = self.projects.filter { $0.threads.problem != nil }
+        guard let problem: Problem = unread.first?.threads.problem else {
+            return nil
+        }
+
+        let isUnfinishedWorkListed: Bool = unread.contains { project in
+            project.finishedWork?.commits.contains { project.threads.byCommit[$0.id] == nil } == true
+        }
+        return Problem(
+            title: isUnfinishedWorkListed
+                ? "\(problem.title), so unfinished work is listed too"
+                : "\(problem.title), so thread statuses can be out of date",
+            details: problem.details,
+        )
     }
 
     /// Projects with staging and prod branches.
@@ -507,21 +523,27 @@ final class ProjectStore {
             return (state, .known([:]))
         }
 
-        return try await (state, self.threads(
-            thatMade: snapshot.waiting,
-            problemTitle: "Could not read T3 threads, so unfinished work is listed too",
-        ))
+        return try await (state, self.threads(thatMade: snapshot.waiting))
     }
 
     /// Throws only when cancelled.
-    private func threads(thatMade commits: [Commit], problemTitle: String) async throws -> Project.Threads {
+    private func threads(thatMade commits: [Commit]) async throws -> Project.Threads {
         do {
-            return try await .known(self.readThreads(commits, self.loginEnvironment))
+            let threads: [Commit.ID: [T3Thread]] = try await self.readThreads(commits, self.loginEnvironment)
+            self.lastKnownThreads.merge(threads) { _, new in new }
+            return .known(threads)
         } catch let error as CancellationError {
             throw error
+        } catch let error as T3Code.NotRunning {
+            // Without T3 Code no agent works, so nothing changes until it opens again.
+            let ids: Set<Commit.ID> = .init(commits.map(\.id))
+            return .unknown(
+                Problem(title: "T3 Code is closed", error: error),
+                lastKnown: self.lastKnownThreads.filter { ids.contains($0.key) },
+            )
         } catch {
             self.logger.error("Reading threads failed: \(String(describing: error), privacy: .public)")
-            return .unknown(Problem(title: problemTitle, error: error))
+            return .unknown(Problem(title: "Could not read T3 threads", error: error), lastKnown: [:])
         }
     }
 
@@ -530,12 +552,7 @@ final class ProjectStore {
     /// Only the lists on screen ask for this, because T3 Code works a third of a second for each project.
     func keepReadingThreads(ofBranchesWith commits: [Commit], update: (Project.Threads) -> Void) async {
         func read() async {
-            if
-                let threads: Project.Threads = try? await self.threads(
-                    thatMade: commits,
-                    problemTitle: "Could not read T3 threads",
-                )
-            {
+            if let threads: Project.Threads = try? await self.threads(thatMade: commits) {
                 update(threads)
             }
         }

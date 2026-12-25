@@ -27,7 +27,8 @@ The app shows which T3 Code thread made each unpushed commit, and offers only fi
 - Threads are read at launch, when a project's commits change, when the app becomes active, and every minute while its window is visible.
 - The threads of library branches and other branches are read only while their list is open, and then every minute.
 - The other lists do not wait for the threads. Unpushed commits appear once their threads are known.
-- When the threads cannot be read, for example because T3 Code is not running or an update changed its database, all unpushed commits are listed as waiting, with a notice above them. Hiding them could make unpushed work look settled.
+- While T3 Code is closed, the app keeps the threads and statuses it read last, with a notice above the waiting commits. No agent works then, so unfinished work stays in progress. Commits the app had not matched yet, such as all of them after a launch without T3 Code, are listed as waiting.
+- When the threads cannot be read for another reason, for example because an update of T3 Code changed its database, all unpushed commits are listed as waiting, with a notice above them. Hiding them could make unpushed work look settled, and keeping old statuses could hold back work that was finished since.
 
 ## Known gaps
 
@@ -37,4 +38,5 @@ The app shows which T3 Code thread made each unpushed commit, and offers only fi
 - After the app was hidden, the threads of library branches and other branches can take another minute to catch up.
 - A status can be a minute old. A thread that continued in that minute can still be listed as finished.
 - T3 Code never lists side chats and the steps of its workflows. When one of them makes a commit, the threads of its project cannot be read until it is archived or deleted. When that commit is on a library branch or another branch, the threads of all branches in the same list are missing.
+- Threads are not read while the window is hidden. When an agent finishes then and T3 Code is closed before the app is active again, its commits stay in progress until T3 Code opens.
 - After launch, finding the threads can take about 15 seconds on a busy Mac.

@@ -5,6 +5,7 @@
 //
 
 import Foundation
+import SQLite3
 import Synchronization
 import Testing
 
@@ -203,6 +204,24 @@ struct T3CodeTests {
         let commit: Commit = .init(id: "1111111", author: "Test", authorDate: .now, date: .now, subject: "one")
         await #expect(throws: T3Database.Failure.self) {
             try await T3Database(file: parent.url.appending(path: "missing.sqlite")).makers(of: [commit])
+        }
+    }
+
+    @Test
+    func `notices that T3 Code is closed`() async throws {
+        let parent: TestDirectory = try .init()
+        let file: URL = parent.url.appending(path: "state.sqlite")
+        var database: OpaquePointer? = nil
+        #expect(sqlite3_open(file.path(percentEncoded: false), &database) == SQLITE_OK)
+        #expect(sqlite3_exec(database, "PRAGMA journal_mode = WAL; CREATE TABLE a (b)", nil, nil, nil) == SQLITE_OK)
+        #expect(sqlite3_close(database) == SQLITE_OK)
+        // Apple's SQLite keeps these files, the one in T3 Code does not.
+        for suffix in ["-shm", "-wal"] {
+            try? FileManager.default.removeItem(at: parent.url.appending(path: "state.sqlite\(suffix)"))
+        }
+        let commit: Commit = .init(id: "1111111", author: "Test", authorDate: .now, date: .now, subject: "one")
+        await #expect(throws: T3Code.NotRunning.self) {
+            try await T3Database(file: file).makers(of: [commit])
         }
     }
 }

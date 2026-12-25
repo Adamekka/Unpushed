@@ -550,10 +550,16 @@ struct ProjectStoreTests {
         #expect(known.makers(of: [commits[2]]).isEmpty)
         #expect(known.problem == nil)
 
-        failure = T3Code.Failure(output: "T3 Code is not running")
+        failure = T3Code.Failure(output: "Could not reach the T3 Code server")
         let unknown: Project.Threads = await read()
         #expect(unknown.makers(of: commits).isEmpty)
         #expect(unknown.problem?.title == "Could not read T3 threads")
+
+        // The list was closed and opened again since the threads were read.
+        failure = T3Code.NotRunning()
+        let closed: Project.Threads = await read()
+        #expect(closed.makers(of: commits) == [thread])
+        #expect(closed.problem?.title == "T3 Code is closed")
     }
 
     @Test
@@ -620,11 +626,66 @@ struct ProjectStoreTests {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("waiting")
         let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { _ in
-            throw T3Code.Failure(output: "No running T3 Code server")
+            throw T3Code.Failure(output: "Could not reach the T3 Code server")
         }
         await store.start()
         #expect(store.waiting.map { $0.commits.map(\.subject) } == [["waiting"]])
-        #expect(store.threadsProblem?.details == "No running T3 Code server")
+        #expect(store.threadsProblem?.details == "Could not reach the T3 Code server")
+    }
+
+    @Test
+    func `keeps what threads did last while T3 Code is closed`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        var status: T3Thread.Status = .running
+        var failure: any Error? = nil
+        let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
+            if let failure {
+                throw failure
+            }
+            let thread: T3Thread = .init(testing: "Thread", status, isSettled: false)
+            return .init(uniqueKeysWithValues: commits.map { ($0.id, [thread]) })
+        }
+        await store.start()
+        #expect(store.threadsProblem == nil)
+
+        failure = T3Code.NotRunning()
+        // Twice, because the second time there is no successful reading right before it.
+        for _ in 1 ... 2 {
+            await store.refreshAfterActivation()
+            #expect(store.waiting.isEmpty)
+            #expect(store.inProgress.map { $0.threads.map(\.title) } == [["Thread"]])
+            #expect(store.threadsProblem?.title == "T3 Code is closed, so thread statuses can be out of date")
+        }
+
+        // The thread can have finished since, and its work must not stay out of reach.
+        failure = T3Code.Failure(output: "T3 Code does not list a thread that is not archived.")
+        await store.refreshAfterActivation()
+        #expect(store.inProgress.isEmpty)
+        #expect(store.waiting.map { $0.commits.map(\.subject) } == [["first"]])
+        #expect(store.threadsProblem?.title == "Could not read T3 threads, so unfinished work is listed too")
+
+        // T3 Code can fail in another way while it quits.
+        failure = T3Code.NotRunning()
+        await store.refreshAfterActivation()
+        #expect(store.waiting.isEmpty)
+        #expect(store.inProgress.map { $0.threads.map(\.title) } == [["Thread"]])
+
+        // A branch without unpushed commits has no threads.
+        try await test.run("switch", "--quiet", "--orphan", "other")
+        try await self.wait { store.inProgress.isEmpty }
+        try await test.run("switch", "--quiet", "main")
+        try await self.wait { store.projects[0].snapshot?.waiting.isEmpty == false }
+        #expect(store.inProgress.map { $0.threads.map(\.title) } == [["Thread"]])
+
+        failure = nil
+        status = .completed
+        await store.refreshAfterActivation()
+        failure = T3Code.NotRunning()
+        try await test.commit("second")
+        await store.refreshAfterActivation()
+        #expect(store.waiting.flatMap(\.parts).map { $0.threads.map(\.title) } == [[], ["Thread"]])
+        #expect(store.threadsProblem?.title == "T3 Code is closed, so unfinished work is listed too")
     }
 
     // MARK: - Libraries

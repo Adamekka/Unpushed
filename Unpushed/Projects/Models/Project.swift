@@ -26,27 +26,34 @@ nonisolated struct Project: Identifiable {
         /// The threads that made each commit. A commit no agent made has none.
         case known([Commit.ID: [T3Thread]])
         case reading
-        case unknown(Problem)
+        /// `lastKnown` has the threads from before T3 Code was closed. It is empty when reading failed for another
+        /// reason, because then the threads can have finished since.
+        case unknown(Problem, lastKnown: [Commit.ID: [T3Thread]])
 
         var problem: Problem? {
             switch self {
                 case .known, .reading:
                     nil
 
-                case let .unknown(problem):
+                case let .unknown(problem, _):
                     problem
+            }
+        }
+
+        /// The threads that made each commit, as far as they are known.
+        var byCommit: [Commit.ID: [T3Thread]] {
+            switch self {
+                case let .known(threads), let .unknown(_, threads):
+                    threads
+
+                case .reading:
+                    [:]
             }
         }
 
         /// The threads that made `commits`, in the order of the commits. Empty when they are not known.
         func makers(of commits: [Commit]) -> [T3Thread] {
-            switch self {
-                case let .known(threads):
-                    commits.flatMap { threads[$0.id] ?? [] }.uniqued
-
-                case .reading, .unknown:
-                    []
-            }
+            commits.flatMap { self.byCommit[$0.id] ?? [] }.uniqued
         }
     }
 
@@ -85,7 +92,7 @@ nonisolated struct Project: Identifiable {
         }
     }
 
-    /// The unpushed commits no agent is working on. That is all of them when the threads are unknown.
+    /// The unpushed commits no agent is working on. A commit whose threads are unknown counts as one of them.
     var finishedWork: UnpushedWork? {
         self.work { $0[$1...] }
     }
@@ -102,21 +109,11 @@ nonisolated struct Project: Identifiable {
 
     /// `select` gets the parts, newest first, and the index of the first one that is finished with everything below it.
     private func work(select: ([UnpushedWork.Part], Int) -> ArraySlice<UnpushedWork.Part>) -> UnpushedWork? {
-        guard let snapshot: ProjectSnapshot = self.snapshot else {
+        guard let snapshot: ProjectSnapshot = self.snapshot, !self.isReadingThreads else {
             return nil
         }
 
-        let threads: [Commit.ID: [T3Thread]]
-        switch self.threads {
-            case let .known(known):
-                threads = known
-
-            case .reading:
-                return nil
-
-            case .unknown:
-                threads = [:]
-        }
+        let threads: [Commit.ID: [T3Thread]] = self.threads.byCommit
         var parts: [UnpushedWork.Part] = []
         for commit in snapshot.waiting {
             let makers: [T3Thread] = threads[commit.id] ?? []

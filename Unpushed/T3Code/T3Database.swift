@@ -228,6 +228,10 @@ nonisolated struct T3Database {
         var statement: OpaquePointer? = nil
         defer { sqlite3_finalize(statement) }
         guard sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK else {
+            // T3 Code removes the two files next to its database when it quits, and SQLite cannot read it without them.
+            if sqlite3_errcode(database) == SQLITE_CANTOPEN {
+                throw T3Code.NotRunning()
+            }
             throw self.failure(in: database)
         }
 

@@ -46,7 +46,7 @@ struct OtherBranchesSection: View {
                             CheckingThreadsRow()
                                 .padding(.leading, 24)
 
-                        case let .unknown(problem):
+                        case let .unknown(problem, _):
                             ProblemButton(problem: problem)
                                 .padding(.leading, 24)
                     }

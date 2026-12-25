@@ -12,6 +12,9 @@ nonisolated enum T3Code {
         let output: String
     }
 
+    /// T3 Code is closed or still starting, so none of its agents work.
+    struct NotRunning: Error {}
+
     /// The makers of commits that will not change anymore. Finding them can take T3 Code's database seconds.
     private static let knownMakers: Mutex<[Commit.ID: Set<T3Thread.ID>]> = .init([:])
 
@@ -133,7 +136,12 @@ nonisolated enum T3Code {
             timeLimit: timeLimit,
         )
         guard output.status == 0 else {
-            throw Failure(output: String(gitOutput: output.standardError))
+            let reason: String = .init(gitOutput: output.standardError)
+            // The command has no other sign for this.
+            if reason.hasPrefix("No running T3 Code server") {
+                throw NotRunning()
+            }
+            throw Failure(output: reason)
         }
 
         return output.standardOutput
