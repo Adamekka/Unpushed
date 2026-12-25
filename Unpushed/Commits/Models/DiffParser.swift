@@ -222,10 +222,15 @@ nonisolated struct DiffParser {
     // MARK: - Lines
 
     private func peek() -> String? {
-        self.lines.first.map { String(gitOutput: $0) }
+        self.lines.first.map(Self.text)
     }
 
     private mutating func next() -> String {
-        String(gitOutput: self.lines.removeFirst())
+        Self.text(of: self.lines.removeFirst())
+    }
+
+    /// Leaves out the first half of a Windows line ending, which would be drawn as another, empty line.
+    private static func text(of line: Data.SubSequence) -> String {
+        String(gitOutput: line.last == UInt8(ascii: "\r") ? line.dropLast() : line)
     }
 }

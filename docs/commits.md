@@ -79,6 +79,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - The file before the commit is on the left and the file after it on the right. Changed lines are next to the ones they replace. New and deleted files have only one side, so it gets the whole width.
 - Code has the colors of Xcode's default themes. The app knows the languages of the organization's repositories and shows all other files without colors.
 - Word Wrap in the toolbar decides whether long lines wrap, for all commits. It starts turned on and is remembered. Without it, every line is one row and both sides scroll sideways together. Lines with over 1,000 characters wrap anyway, because a text that wide cannot be drawn.
+- Line endings are not shown. When a commit changes only them, both sides have the same text.
 - A diff scrolls smoothly, also while other programs use the whole CPU. Each line is therefore drawn as a picture. Its text can be selected once the pointer rests on it for a tenth of a second. VoiceOver reads each line with its number and whether it was added or removed.
 - Files with more than 1,000 changed lines start collapsed. A commit with a patch over 20 MB is not shown.
 

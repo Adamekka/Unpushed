@@ -88,10 +88,18 @@ struct DiffParserTests {
     }
 
     @Test
-    func `keeps carriage returns inside their line`() throws {
-        let files: [FileDiff] = try self.parse("diff --git a/a b/a\n@@ -0,0 +1,2 @@\n+one\r\n+two\r\n")
+    func `leaves out Windows line endings`() throws {
+        let files: [FileDiff] = try self.parse(
+            "diff --git a/a b/a\n@@ -1,2 +1,3 @@ title\r\n one\r\n-two\r\n+two\n+\r\n",
+        )
 
-        #expect(files.first?.addedCount == 2)
+        guard case let .text(hunks)? = files.first?.content else {
+            Issue.record("There is no text")
+            return
+        }
+
+        #expect(hunks.map(\.context) == ["title"])
+        #expect(hunks.flatMap(\.lines).map(\.text) == ["one", "two", "two", ""])
     }
 
     @Test
