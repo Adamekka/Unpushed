@@ -125,6 +125,8 @@ struct T3CodeTests {
         let findings: [Commit.ID: T3Database.Finding] = try await T3Database(file: file).makers(of: [
             commit("1111111aaa", authored: 10, committed: 10),
             commit("2222222aaa", authored: 101, committed: 101),
+            // It is on two branches of a library.
+            commit("2222222aaa", authored: 101, committed: 101),
             // The user rebased it later in a terminal.
             commit("3333333aaa", authored: 101, committed: 300),
             commit("4444444aaa", authored: 400, committed: 400),

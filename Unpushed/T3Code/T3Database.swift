@@ -140,16 +140,16 @@ nonisolated struct T3Database {
             )
         }
 
-        return try .init(uniqueKeysWithValues: commits.map { commit in
+        var findings: [Commit.ID: Finding] = [:]
+        // A commit can be on several of the listed branches.
+        for commit in commits where findings[commit.id] == nil {
             let last: Finding = try finding(for: commit, at: commit.date)
             // Without an agent at that time, something else rebased the commit, for example the user.
-            return try (
-                commit.id,
-                last.makers.isEmpty && commit.authorDate != commit.date
-                    ? finding(for: commit, at: commit.authorDate)
-                    : last,
-            )
-        })
+            findings[commit.id] = try last.makers.isEmpty && commit.authorDate != commit.date
+                ? finding(for: commit, at: commit.authorDate)
+                : last
+        }
+        return findings
     }
 
     /// Finds the projects of the threads that are neither archived nor deleted. Leaves out all others.
