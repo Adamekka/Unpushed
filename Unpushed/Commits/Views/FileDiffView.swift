@@ -93,7 +93,7 @@ struct FileDiffView: View {
                     .fontWeight(.medium)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let note: String = self.changeNote {
+                ForEach([self.changeNote, self.executableNote].compactMap(\.self), id: \.self) { note in
                     Text(note)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -135,6 +135,19 @@ struct FileDiffView: View {
 
             case let .renamed(source):
                 String(localized: "was \(source)")
+        }
+    }
+
+    private var executableNote: String? {
+        switch self.file.executableChange {
+            case .added:
+                String(localized: "now executable")
+
+            case .none:
+                nil
+
+            case .removed:
+                String(localized: "no longer executable")
         }
     }
 

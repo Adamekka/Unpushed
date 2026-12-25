@@ -13,6 +13,13 @@ nonisolated struct FileDiff: Equatable, Identifiable {
         case renamed(from: String)
     }
 
+    /// Whether the file became a program, such as a script that can be run. Git keeps no other permission.
+    enum ExecutableChange {
+        case added
+        case none
+        case removed
+    }
+
     enum Content: Equatable {
         case binary
         /// Nothing but the name or the permissions changed, or the file is empty.
@@ -112,6 +119,7 @@ nonisolated struct FileDiff: Equatable, Identifiable {
     let id: Int
     let path: String
     let change: Change
+    let executableChange: ExecutableChange
     let content: Content
     let addedCount: Int
     let removedCount: Int

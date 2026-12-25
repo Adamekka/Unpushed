@@ -42,6 +42,7 @@ nonisolated struct DiffParser {
 
         var path: String = Self.path(inHeader: String(header.dropFirst("diff --git ".count)))
         var change: FileDiff.Change = .modified
+        var executableChange: FileDiff.ExecutableChange = .none
         var content: FileDiff.Content = .noLines
         var addedCount: Int = 0
         var removedCount: Int = 0
@@ -70,6 +71,10 @@ nonisolated struct DiffParser {
                 change = .added
             } else if line.hasPrefix("deleted file mode ") {
                 change = .deleted
+            } else if line == "new mode 100755" {
+                executableChange = .added
+            } else if line == "new mode 100644" {
+                executableChange = .removed
             } else if let source: String = Self.value(of: line, after: "rename from ") {
                 change = .renamed(from: source)
             } else if let source: String = Self.value(of: line, after: "copy from ") {
@@ -88,6 +93,7 @@ nonisolated struct DiffParser {
             id: self.files.count,
             path: path,
             change: change,
+            executableChange: executableChange,
             content: content,
             addedCount: addedCount,
             removedCount: removedCount,

@@ -78,7 +78,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 
 - A click on a commit opens it, everywhere except in the confirmation of a release.
 - When an agent amends the commit on screen, its page says that it was replaced, because Push sends the new one.
-- A commit shows its message and changed files. A merge shows what it changed on the branch it was merged into.
+- A commit shows its message and changed files. A merge shows what it changed on the branch it was merged into. A file that became executable or stopped being so says that next to its name.
 - The file before the commit is on the left and the file after it on the right. Changed lines are next to the ones they replace. New and deleted files have only one side, so it gets the whole width.
 - Code has the colors of Xcode's default themes. The app knows the languages of the organization's repositories and shows all other files without colors.
 - Word Wrap in the toolbar decides whether long lines wrap, for all commits. It starts turned on and is remembered. Without it, every line is one row and both sides scroll sideways together. Lines with over 1,000 characters wrap anyway, because a text that wide cannot be drawn.
@@ -99,7 +99,10 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - When a push hook runs its checks in parallel, only the one that started last is shown as running.
 - When an agent amends a commit while a pre-push hook is running, the listed commit is still pushed. Checking again after the hook is not possible, because Git itself continues with the push.
 - A message that a push was refused or a check failed can stay after its commits reached GitHub: when an agent amended them just before Push, or someone pushed them from a terminal while the check was running. It goes away when it is dismissed or at the next push.
-- When commits were removed from a branch on GitHub, the copies on this Mac count as unpushed. Pushing or pulling adds them back. When they were changed there instead, a pull can report a conflict between the old and the new version. `git pull --rebase` leaves the old versions out.
+- When commits were removed from a branch on GitHub, the copies on this Mac count as unpushed. Pushing or pulling adds them back. When they were removed since the last check, Push adds them back without listing them. When they were changed there instead, a pull can report a conflict between the old and the new version. `git pull --rebase` leaves the old versions out.
+- Git ignores spaces when it looks for the same change in two commits. Pull therefore leaves out an unpushed commit when one on GitHub differs from it only in spaces, and such a commit is hidden under Other branches. Telling them apart would make pulls report conflicts for commits that are on GitHub already.
+- A clone whose `origin` has a separate address for pushing is pushed there. None of the organization's clones has one.
+- The text of a diff can only be selected with the pointer, not with the keyboard.
 - When the unpushed commits reach GitHub some other way between listing and Pull, for example through a pull request, they are listed as both unpushed and incoming after it. The next pull removes the copies, and Push is unavailable until then.
 - An agent without unpushed commits can work in a project while it is pulled. The app cannot tell, because it only looks for the threads of commits.
 - Some rare pulls can still replace or delete a file that Git ignores. None of them is worth more code:

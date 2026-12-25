@@ -44,6 +44,33 @@ struct DiffParserTests {
     }
 
     @Test
+    func `tells when a file becomes executable`() throws {
+        let files: [FileDiff] = try self.parse("""
+            diff --git a/run.sh b/run.sh
+            old mode 100644
+            new mode 100755
+            diff --git a/old.sh b/new.sh
+            old mode 100755
+            new mode 100644
+            similarity index 100%
+            rename from old.sh
+            rename to new.sh
+            diff --git a/notes b/notes
+            index 1..2 100755
+            --- a/notes
+            +++ b/notes
+            @@ -1 +1 @@
+            -new mode 100644
+            +new mode 100755
+
+            """)
+
+        #expect(files.map(\.executableChange) == [.added, .removed, .none])
+        #expect(files.map(\.change) == [.modified, .renamed(from: "old.sh"), .modified])
+        #expect(files[0].content == .noLines)
+    }
+
+    @Test
     func `treats changed lines that look like headers as content`() throws {
         let files: [FileDiff] = try self.parse("""
             diff --git a/notes b/notes
