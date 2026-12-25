@@ -364,6 +364,41 @@ struct GitRepositoryTests {
     }
 
     @Test(arguments: [true, false])
+    func `changes only the branch whatever the personal settings are`(hasUnpushedCommit: Bool) async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        for setting in ["fetch.pruneTags", "merge.autoStash", "push.followTags", "rebase.updateRefs"] {
+            try await test.run("config", setting, "true")
+        }
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        if hasUnpushedCommit {
+            try await test.commit("mine")
+        }
+        try await test.run("branch", "other")
+        try await test.run("tag", "--annotate", "--message", "local", "local")
+        let shown: ProjectSnapshot = try await test.repository.snapshot()
+
+        if !hasUnpushedCommit {
+            try test.write("edited", to: "theirs.txt")
+            try await test.run("add", "--all")
+            await #expect(throws: GitRepository.WouldOverwriteChanges.self) {
+                try await test.repository.pull(shown.incoming[0], of: self.main, head: shown.headID)
+            }
+            #expect(try await test.run("status", "--porcelain") == "A  theirs.txt")
+            try await test.run("rm", "--force", "theirs.txt")
+        }
+        try await test.repository.pull(shown.incoming[0], of: self.main, head: shown.headID)
+        #expect(try await test.run("rev-parse", "other") == shown.headID)
+
+        try await test.commit("last")
+        try await test.run("tag", "--annotate", "--message", "local", "newest")
+        let commit: Commit = try #require(await test.repository.snapshot().waiting.first)
+        try await test.repository.push(commit, of: self.main) { _ in /* Not needed. */ }
+        #expect(try await test.run("ls-remote", "--tags", "origin").isEmpty)
+        #expect(try await test.run("tag") == "local\nnewest")
+    }
+
+    @Test(arguments: [true, false])
     func `does not lose what a merge changed on its own`(isChangedWhileMerging: Bool) async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")
