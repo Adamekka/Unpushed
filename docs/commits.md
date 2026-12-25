@@ -45,7 +45,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - After a failure, the lines that say what went wrong are repeated above the full output, because they are hard to find among thousands of others. Lines that only repeat an error or say that there was one are left out.
 - The output follows the newest line until the user scrolls away from it. Find searches it.
 - Push Again is offered only while the branch of the failed push is still checked out and has finished commits.
-- The project's row in the list shows the running check and its newest line. It opens the page, and so does the reason of a failed push. The row stays under Waiting when the thread continues in the meantime, for example to fix a failed check, but without its commits.
+- The project's row in the list shows the running check and its newest line. It opens the page. After a failure the row shows the reason, and Show All opens the page. The row stays under Waiting when the thread continues in the meantime, for example to fix a failed check, but without its commits.
 - When a push fails while another app is active, the Dock icon bounces once.
 - The checks are listed only for repositories with a `lefthook.yml` whose hooks are installed. Other hooks run too, but only their output is shown.
 
@@ -55,8 +55,8 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - The commits from GitHub are listed below the project with an arrow pointing down, so the user can read them before pulling.
 - Pull brings exactly the listed commits. The ones that reached GitHub since then are listed afterwards, for the next pull. If a listed one was removed from GitHub, nothing is pulled.
 - Pull moves the branch forward. Unpushed commits are rebased on top of GitHub's and keep their dates. The app never creates a merge commit.
-- When the unpushed commits conflict with GitHub's, the project goes back to how it was, and the app names the files.
-- Uncommitted changes always stay. With unpushed commits, Git refuses to pull while tracked files have some. Without unpushed commits, it refuses only when the pull changes the same files.
+- When the unpushed commits conflict with GitHub's, the project goes back to how it was, and the app names the files. A list shows the first five of them.
+- Uncommitted changes always stay. With unpushed commits, Git refuses to pull while tracked files have some. Without unpushed commits, it refuses only when the pull changes the same files, which the app names the same way.
 - Pull is unavailable while the project has [unfinished commits](t3-threads.md#finished-work), because a rebase replaces the commits an agent still works with. If an agent committed after the project was listed, nothing is pulled.
 - Stop works until Git starts to change the project, which then takes a moment.
 - The reason of a failed pull stays visible until the branch has GitHub's commits, the next pull, or the user dismisses it.

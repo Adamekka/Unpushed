@@ -287,8 +287,8 @@ struct GitRepositoryTests {
         #expect(after.pushState == .behind(self.main))
     }
 
-    @Test(arguments: [true, false])
-    func `keeps uncommitted changes when pulling`(hasUnpushedCommit: Bool) async throws {
+    @Test(arguments: [true, false], [true, false])
+    func `keeps uncommitted changes when pulling`(hasUnpushedCommit: Bool, isStaged: Bool) async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")
         try await test.commitOnGitHub("theirs", changing: "theirs.txt")
@@ -296,19 +296,94 @@ struct GitRepositoryTests {
             try await test.commit("mine")
         }
         try test.write("edited", to: "file.txt")
+        if isStaged {
+            try await test.run("add", "--all")
+        }
         let before: ProjectSnapshot = try await test.repository.snapshot()
 
         do {
             try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
             #expect(!hasUnpushedCommit)
             #expect(try await test.repository.snapshot().incoming.isEmpty)
-        } catch let failure as GitFailure {
+        } catch is GitRepository.UncommittedChanges {
             #expect(hasUnpushedCommit)
-            #expect(failure.output.contains("You have unstaged changes"))
             #expect(try await test.repository.snapshot().headID == before.headID)
         }
 
-        #expect(try await test.run("diff").contains("+edited"))
+        #expect(try await test.run("diff", "HEAD").contains("+edited"))
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func `names the uncommitted files that a pull would overwrite`(
+        hasUnpushedCommit: Bool,
+        isTracked: Bool,
+    )
+        async throws
+    {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        let files: [String] = ["a file.txt", "b.txt", "č.txt"]
+        if isTracked {
+            for file in files {
+                try test.write("first", to: file)
+            }
+        }
+        try await test.run("add", "--all")
+        try await test.run("commit", "--allow-empty", "--message", "first")
+        for file in files {
+            try test.write("theirs", to: file)
+        }
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "theirs")
+        try await test.run("push", "origin", "main")
+        try await test.run("reset", "--hard", "HEAD~1")
+        if hasUnpushedCommit {
+            try test.write("mine", to: "mine.txt")
+            try await test.run("add", "--all")
+            try await test.run("commit", "--message", "mine")
+        }
+        for file in files {
+            try test.write("edited", to: file)
+        }
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+
+        do {
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+            Issue.record("Git pulled over uncommitted changes")
+        } catch let refusal as GitRepository.WouldOverwriteChanges {
+            #expect(refusal.files == files)
+        } catch is GitRepository.UncommittedChanges {
+            // Git does not look at single files before a rebase when tracked ones changed.
+            #expect(hasUnpushedCommit && isTracked)
+        }
+
+        #expect(try await test.repository.snapshot().headID == before.headID)
+        for file in files {
+            #expect(try String(contentsOf: test.repository.directory.appending(path: file), encoding: .utf8) ==
+                "edited")
+        }
+    }
+
+    @Test
+    func `names the file that an unpushed commit stopped tracking`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        try test.write("mine", to: "settings.json")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "added")
+        try await test.run("rm", "--cached", "settings.json")
+        try await test.run("commit", "--message", "stopped tracking")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+
+        let refusal: GitRepository.WouldOverwriteChanges? = await #expect(
+            throws: GitRepository.WouldOverwriteChanges.self,
+        ) {
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        #expect(refusal?.files == ["settings.json"])
+        #expect(try await test.repository.snapshot().headID == before.headID)
+        #expect(try await test.run("status", "--porcelain") == "?? settings.json")
     }
 
     @Test

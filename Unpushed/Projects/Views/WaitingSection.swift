@@ -24,7 +24,7 @@ struct WaitingSection: View {
 
         Section {
             if let problem: Problem = self.store.threadsProblem {
-                ProblemButton(problem: problem)
+                ProblemRow(problem: problem)
             }
             if self.store.isReadingThreads {
                 CheckingThreadsRow()

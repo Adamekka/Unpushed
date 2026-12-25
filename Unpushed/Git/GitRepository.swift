@@ -14,6 +14,14 @@ nonisolated struct GitRepository: Equatable {
         let files: [String]
     }
 
+    /// A pull has to rebase, and Git does not do that while tracked files have uncommitted changes.
+    struct UncommittedChanges: Error {}
+
+    /// The commits on GitHub change files that also have uncommitted changes here.
+    struct WouldOverwriteChanges: Error {
+        let files: [String]
+    }
+
     /// Prod is not where it was when the user confirmed a release.
     struct ProdChangedMeanwhile: Error {}
     struct TooLarge: Error {}
@@ -234,6 +242,30 @@ nonisolated struct GitRepository: Equatable {
             throw ChangedMeanwhile()
         }
 
+        // What to report when Git stopped without a conflict.
+        func refusal(_ error: any Error) -> any Error {
+            guard let output: String = (error as? GitFailure)?.output else {
+                return error
+            }
+
+            // The rest is "You have unstaged changes" or "Your index contains uncommitted changes".
+            if output.contains("cannot rebase: You") {
+                return UncommittedChanges()
+            }
+            // Below these lines, Git lists the files with a tab in front.
+            guard
+                output.contains("files would be overwritten by ") || output.contains("would lose untracked files") else
+            {
+                return error
+            }
+
+            let files: [String] = output
+                .split(whereSeparator: \.isNewline)
+                .filter { $0.hasPrefix("\t") }
+                .map { String($0.dropFirst()) }
+            return files.isEmpty ? error : WouldOverwriteChanges(files: files)
+        }
+
         func rebase() async throws {
             do {
                 try await self.git.run(
@@ -252,7 +284,7 @@ nonisolated struct GitRepository: Equatable {
                 // During a rebase no branch is checked out. With one, Git refused to start, and there is nothing to
                 // undo.
                 guard try await self.status().branch == nil else {
-                    throw error
+                    throw refusal(error)
                 }
 
                 // An agent started its own rebase after the check above, and that one is not the app's to undo.
@@ -264,7 +296,8 @@ nonisolated struct GitRepository: Equatable {
                 let conflicts: Data? = try? await self.read(["diff", "--name-only", "--diff-filter=U", "-z"])
                 try await self.git.run(["rebase", "--abort"], in: self.directory, timeLimit: .unlimited)
                 let files: [String] = (conflicts ?? Data()).split(separator: 0).map { String(gitOutput: $0) }
-                throw files.isEmpty ? error : PullConflict(files: files)
+                // Git also stops when a commit would overwrite a file that a later one stopped tracking.
+                throw files.isEmpty ? refusal(error) : PullConflict(files: files)
             }
         }
 
@@ -275,12 +308,16 @@ nonisolated struct GitRepository: Equatable {
             if hasUnpushed {
                 try await rebase()
             } else {
-                // Unlike a rebase, this works while other files have uncommitted changes.
-                try await self.git.run(
-                    ["merge", "--ff-only", "--quiet", commit.id],
-                    in: self.directory,
-                    timeLimit: .unlimited,
-                )
+                do {
+                    // Unlike a rebase, this works while other files have uncommitted changes.
+                    try await self.git.run(
+                        ["merge", "--ff-only", "--quiet", commit.id],
+                        in: self.directory,
+                        timeLimit: .unlimited,
+                    )
+                } catch {
+                    throw refusal(error)
+                }
             }
         }.value
     }

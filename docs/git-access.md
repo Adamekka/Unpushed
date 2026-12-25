@@ -19,7 +19,8 @@
 
 ## Failures
 
-- A failed pull, push or release shows what Git and its hooks printed, because that explains what to fix. Debug builds also show the command.
+- The lists show the reason right below what failed, without a click.
+- A failed pull, push or release shows what Git and its hooks printed, because that explains what to fix. When they printed more than five lines, the list shows the ones that say what went wrong, or else the last ones, and Show All shows everything. Debug builds also show the command.
 
 ## Known gaps
 

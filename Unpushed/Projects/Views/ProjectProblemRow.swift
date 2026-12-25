@@ -13,18 +13,20 @@ struct ProjectProblemRow: View {
 
     var body: some View {
         if let problem: Problem = self.project.problem {
-            HStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 6) {
                 if
                     let run: PushRun = self.store.pushRuns[self.project.id],
                     case .failed(problem) = run.state
                 {
-                    // The page of the push shows more than the popover can. Pulling and preparing a release have no
-                    // page.
-                    Button { self.store.selection = .push(run) } label: { ProblemLabel(problem: problem) }
-                        .buttonStyle(.plain)
+                    ProblemLabel(problem: problem) {
+                        // The page of the push shows more than a popover can. Pulling and preparing a release have no
+                        // page.
+                        Button("Show All") { self.store.selection = .push(run) }
+                    }
                 } else {
-                    ProblemButton(problem: problem)
+                    ProblemRow(problem: problem)
                 }
+                Spacer(minLength: 0)
                 Button("Dismiss", systemImage: "xmark") { self.store.dismissProblem(of: self.project) }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)

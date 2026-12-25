@@ -22,7 +22,7 @@ struct LibraryBranchesView: View {
                         .foregroundStyle(.secondary)
                 }
                 if let problem: Problem = self.threads.problem {
-                    ProblemButton(problem: problem)
+                    ProblemRow(problem: problem)
                 }
                 ForEach(self.store.libraryBranches) { branch in
                     LibraryBranchView(branch: branch, threads: self.threads)

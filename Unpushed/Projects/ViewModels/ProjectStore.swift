@@ -140,6 +140,7 @@ final class ProjectStore {
                 ? "\(problem.title), so unfinished work is listed too"
                 : "\(problem.title), so thread statuses can be out of date",
             details: problem.details,
+            reason: problem.reason,
         )
     }
 

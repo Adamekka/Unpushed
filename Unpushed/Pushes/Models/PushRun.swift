@@ -48,7 +48,7 @@ final class PushRun {
     }
 
     /// Lines that look like an error but only repeat one, or say that there was one.
-    private static let repetitions: [String] = [
+    private nonisolated static let repetitions: [String] = [
         "`- error: ",
         "error: Build failed",
         "error: failed to push",
@@ -124,9 +124,10 @@ final class PushRun {
         }
     }
 
-    /// Recognizes compiler errors and failed expectations of Swift Testing and XCTest.
-    static func isFailure(_ line: String) -> Bool {
-        (line.contains("error: ") || line.contains(" recorded an issue "))
+    /// Recognizes compiler errors, failed expectations of Swift Testing and XCTest, and branches GitHub refused, which
+    /// Git marks with "! [rejected]" or "! [remote rejected]".
+    nonisolated static func isFailure(_ line: String) -> Bool {
+        (line.contains("error: ") || line.contains(" recorded an issue ") || line.contains("rejected] "))
             && !self.repetitions.contains { line.contains($0) }
     }
 

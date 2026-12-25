@@ -19,5 +19,7 @@ struct ProblemView: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // A popover inherits the one line that a sidebar allows its texts.
+        .lineLimit(nil)
     }
 }

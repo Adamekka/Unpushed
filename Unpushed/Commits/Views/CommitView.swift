@@ -122,7 +122,7 @@ struct CommitView: View {
             }
             switch self.threads {
                 case let .failed(problem):
-                    ProblemButton(problem: problem)
+                    ProblemRow(problem: problem)
 
                 case let .found(threads):
                     ForEach(threads) { thread in

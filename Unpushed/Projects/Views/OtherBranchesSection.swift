@@ -47,7 +47,7 @@ struct OtherBranchesSection: View {
                                 .padding(.leading, 24)
 
                         case let .unknown(problem, _):
-                            ProblemButton(problem: problem)
+                            ProblemRow(problem: problem)
                                 .padding(.leading, 24)
                     }
                     ForEach(projects, id: \.project.id) { project, branches in
