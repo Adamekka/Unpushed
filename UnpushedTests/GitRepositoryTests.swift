@@ -36,6 +36,31 @@ struct GitRepositoryTests {
     }
 
     @Test
+    func `lists a commit above everything it is based on`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("base")
+        func commit(_ subject: String, at seconds: Int) async throws {
+            try await test.git.stream(
+                ["commit", "--allow-empty", "--message", subject],
+                in: test.directory,
+                addingEnvironment: ["GIT_COMMITTER_DATE": "\(seconds) +0000"],
+            ) { _ in /* The output does not matter here. */ }
+        }
+        try await commit("unfinished", at: 1_700_000_500)
+        try await test.run("switch", "--create", "side")
+        // A rebase keeps the age of commits, so this can be older than the one below it.
+        try await commit("older", at: 1_700_000_100)
+        try await test.run("switch", "main")
+        try await commit("newer", at: 1_700_000_600)
+        try await test.run("merge", "--message", "merge", "side")
+
+        let subjects: [String] = try await test.repository.snapshot().waiting.map(\.subject)
+
+        #expect(subjects.count == 5)
+        #expect(try #require(subjects.firstIndex(of: "older")) < #require(subjects.firstIndex(of: "unfinished")))
+    }
+
+    @Test
     func `pushes only the commits that were shown`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")

@@ -26,7 +26,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 
 ## Pushing
 
-- Push sends exactly the commits that were listed as waiting, and its button says how many. Work in progress on top of them stays unpushed. Commits an agent adds in the meantime stay unpushed. If an agent amended or removed the listed ones, nothing is pushed.
+- Push sends exactly the commits that were listed as waiting, and its button says how many. Work in progress on top of them stays unpushed. When a merge is among the commits, some of them can also stay for the next push, because they are not below the newest one. Commits an agent adds in the meantime stay unpushed. If an agent amended or removed the listed ones, nothing is pushed.
 - Push always updates the branch of the same name on GitHub. Git records the branch a new one was created from as its upstream, for example prod for a hotfix, and pushing there would skip the confirmation of a release. The first push replaces that upstream.
 - Prod cannot be pushed. It only changes through a [release](staging-and-prod.md#releasing).
 - When GitHub has commits the branch lacks, [Pull](#pulling) takes the place of Push. Push is unavailable without a checked-out branch.

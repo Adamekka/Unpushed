@@ -134,7 +134,10 @@ nonisolated struct GitRepository: Equatable {
 
         // Every query names commits instead of branches, so a commit or fetch in the meantime cannot mix two states.
         async let waiting: [Commit] = status.head.asyncMap { head in
-            try await self.log([head, "--not"] + (pushed.map { [$0] } ?? ["--remotes=origin"]))
+            // Pushing a commit also pushes everything it is based on, which this order always lists below it. By date,
+            // a
+            // merge can bring in an older commit that is based on a newer one further down.
+            try await self.log(["--topo-order", head, "--not"] + (pushed.map { [$0] } ?? ["--remotes=origin"]))
         } ?? []
         async let otherBranches: [OtherBranch] = self.otherBranches(
             head: status.head,
