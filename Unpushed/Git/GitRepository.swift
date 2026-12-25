@@ -17,7 +17,7 @@ nonisolated struct GitRepository: Equatable {
     /// A pull has to rebase, and Git does not do that while tracked files have uncommitted changes.
     struct UncommittedChanges: Error {}
 
-    /// The commits on GitHub change files that also have uncommitted changes here.
+    /// The commits on GitHub change files that also have uncommitted changes here or that Git does not track here.
     struct WouldOverwriteChanges: Error {
         let files: [String]
     }
@@ -232,9 +232,8 @@ nonisolated struct GitRepository: Equatable {
 
     /// Puts the unpushed commits on top of `commit` from GitHub. When Git cannot do that, everything stays as it was.
     ///
-    /// `commit` is the newest one on GitHub that was listed. The user has not seen a later one yet. `head` is the
-    /// newest
-    /// one on this Mac that was listed. A later one can be from an agent that still works on it.
+    /// `commit` is the newest listed one on GitHub. The user has not seen a later one yet. `head` is the newest listed
+    /// one on this Mac. A later one can be from an agent that still works on it.
     func pull(_ commit: Commit, of branch: ProjectSnapshot.LocalBranch, head: Commit.ID?) async throws {
         let isOnGitHub: Bool = try await self.isOnGitHub(commit, branch: branch.name)
         let status: Status = try await self.status()
@@ -242,7 +241,7 @@ nonisolated struct GitRepository: Equatable {
             throw ChangedMeanwhile()
         }
 
-        // What to report when Git stopped without a conflict.
+        // What to report when Git refused to start. It then changed nothing.
         func refusal(_ error: any Error) -> any Error {
             guard let output: String = (error as? GitFailure)?.output else {
                 return error
@@ -296,12 +295,17 @@ nonisolated struct GitRepository: Equatable {
                 let conflicts: Data? = try? await self.read(["diff", "--name-only", "--diff-filter=U", "-z"])
                 try await self.git.run(["rebase", "--abort"], in: self.directory, timeLimit: .unlimited)
                 let files: [String] = (conflicts ?? Data()).split(separator: 0).map { String(gitOutput: $0) }
-                // Git also stops when a commit would overwrite a file that a later one stopped tracking.
-                throw files.isEmpty ? refusal(error) : PullConflict(files: files)
+                throw files.isEmpty ? error : PullConflict(files: files)
             }
         }
 
         let hasUnpushed: Bool = try await head.asyncMap { try await self.count([$0, "--not", commit.id]) > 0 } ?? false
+        if hasUnpushed, let head {
+            let files: [String] = try await self.untrackedFiles(inTheWayOfRebasing: head, onto: commit.id)
+            guard files.isEmpty else {
+                throw WouldOverwriteChanges(files: files)
+            }
+        }
         // Stopped halfway, Git would leave the project between two states. Neither Stop nor a time limit reaches a task
         // of its own.
         try await Task {
@@ -309,9 +313,10 @@ nonisolated struct GitRepository: Equatable {
                 try await rebase()
             } else {
                 do {
-                    // Unlike a rebase, this works while other files have uncommitted changes.
+                    // Unlike a rebase, this works while other files have uncommitted changes. Git would replace a file
+                    // it ignores, such as local settings, without a word.
                     try await self.git.run(
-                        ["merge", "--ff-only", "--quiet", commit.id],
+                        ["merge", "--ff-only", "--no-overwrite-ignore", "--quiet", commit.id],
                         in: self.directory,
                         timeLimit: .unlimited,
                     )
@@ -320,6 +325,59 @@ nonisolated struct GitRepository: Equatable {
                 }
             }
         }.value
+    }
+
+    /// The files Git does not track that a rebase of `head` onto `commit` would replace.
+    ///
+    /// Git refuses to replace them only when it does not ignore them, and for a rebase that cannot be changed. An
+    /// ignored file can hold local settings.
+    @concurrent
+    private func untrackedFiles(inTheWayOfRebasing head: Commit.ID, onto commit: Commit.ID) async throws -> [String] {
+        func existingPart(of path: String) throws -> String? {
+            // Git replaces the first part that is not a folder. When a part is missing, there is nothing to replace.
+            var part: String = ""
+            for name in path.split(separator: "/") {
+                part += part.isEmpty ? name : "/" + name
+                let attributes: [FileAttributeKey: Any]
+                do {
+                    // Unlike `fileExists`, this does not follow links.
+                    attributes = try FileManager.default
+                        .attributesOfItem(atPath: self.directory.appending(path: part).path(percentEncoded: false))
+                } catch CocoaError.fileReadNoSuchFile {
+                    return nil
+                }
+
+                if attributes[.type] as? FileAttributeType != .typeDirectory {
+                    return part
+                }
+            }
+            return part
+        }
+
+        let added: Data = try await self.read(
+            ["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", head, commit, "--"],
+        )
+        // The unpushed commits are applied again one by one, also those whose files a later one stopped tracking.
+        let written: Data = try await self.read(
+            [
+                "log", "-z", "--no-show-signature", "--format=", "--name-only", "--no-renames", "--diff-filter=AMT",
+                "\(commit)..\(head)", "--",
+            ],
+        )
+        let existing: [String] = try Set(
+            (added + written).split(separator: 0).compactMap { try existingPart(of: String(gitOutput: $0)) },
+        ).sorted()
+
+        var untracked: Set<String> = []
+        // `Process` crashes with more than 4,096 arguments.
+        for start in stride(from: 0, to: existing.count, by: 1000) {
+            let output: Data = try await self.read(
+                // Without `icase`, Git misses a file whose name differs only in case, which is the same one on a Mac.
+                ["ls-files", "--others", "-z", "--"] + existing[start...].prefix(1000).map { ":(icase,literal)\($0)" },
+            )
+            untracked.formUnion(output.split(separator: 0).map { String(gitOutput: $0) })
+        }
+        return untracked.sorted()
     }
 
     /// The names of the checks that run before a push, such as tests. Empty when there are none, or when they are not

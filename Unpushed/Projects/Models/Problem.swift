@@ -80,7 +80,7 @@ nonisolated struct Problem: Hashable {
                     The pull would overwrite uncommitted changes in:
                     \(files)
 
-                    Commit or stash them, then pull again.
+                    Commit, stash or move them away, then pull again.
                     """
                 }
 

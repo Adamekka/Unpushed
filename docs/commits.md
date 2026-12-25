@@ -57,6 +57,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - Pull moves the branch forward. Unpushed commits are rebased on top of GitHub's and keep their dates. The app never creates a merge commit.
 - When the unpushed commits conflict with GitHub's, the project goes back to how it was, and the app names the files. A list shows the first five of them.
 - Uncommitted changes always stay. With unpushed commits, Git refuses to pull while tracked files have some. Without unpushed commits, it refuses only when the pull changes the same files, which the app names the same way.
+- A pull never replaces a file that Git does not track here, even when Git ignores it, because it can hold local settings. The app names the files that are in the way. `git pull` replaces ignored files without a word.
 - Pull is unavailable while the project has [unfinished commits](t3-threads.md#finished-work), because a rebase replaces the commits an agent still works with. If an agent committed after the project was listed, nothing is pulled.
 - Stop works until Git starts to change the project, which then takes a moment.
 - The reason of a failed pull stays visible until the branch has GitHub's commits, the next pull, or the user dismisses it.
@@ -99,6 +100,14 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - When commits were removed from a branch on GitHub, the copies on this Mac count as unpushed. Pushing or pulling adds them back. When they were changed there instead, a pull can report a conflict between the old and the new version. `git pull --rebase` leaves the old versions out.
 - When the unpushed commits reach GitHub some other way between listing and Pull, for example through a pull request, they are listed as both unpushed and incoming after it. The next pull removes the copies, and Push is unavailable until then.
 - An agent without unpushed commits can work in a project while it is pulled. The app cannot tell, because it only looks for the threads of commits.
+- Some rare pulls can still replace or delete a file that Git ignores. None of them is worth more code:
+  - the first pull into a clone without any commit
+  - Git moves a file of an unpushed commit into a folder that was renamed on GitHub and already has an ignored file with that name
+  - a commit on GitHub adds a file inside a folder that is an ignored clone of its own here
+  - the names differ only in the case of a letter with an accent
+  - Git needs the name for a conflict, such as `name~HEAD`
+- Changes hidden from Git with `git update-index --assume-unchanged` are lost when a pull runs into a conflict, because undoing the rebase restores the file.
+- A pull is refused for no reason when an unpushed commit added a file, a later one stopped tracking it, and both reached GitHub as other commits. Moving the file away for the pull helps.
 - Pull replaces an unpushed merge commit with the commits it merged, the same as `git pull --rebase`.
 - Quitting in the moment a pull runs into a conflict leaves the rebase unfinished. The same happens when another Git command locks the project in that moment. The commits are then under "Other branches", and `git rebase --abort` undoes it.
 - Quitting during a push hides why it failed. The commits are still waiting at the next launch, and pushing again shows the reason.

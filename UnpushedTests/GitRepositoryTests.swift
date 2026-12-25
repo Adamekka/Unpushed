@@ -363,8 +363,140 @@ struct GitRepositoryTests {
         }
     }
 
+    @Test(arguments: [true, false], ["local.json", "Local.json", "local"])
+    func `does not replace a file that Git ignores`(hasUnpushedCommit: Bool, ignored: String) async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try FileManager.default.createDirectory(
+            at: test.repository.directory.appending(path: "local"),
+            withIntermediateDirectories: true,
+        )
+        try test.write("theirs", to: "local/settings.json")
+        try await test.commitOnGitHub("theirs", changing: "local.json")
+        if hasUnpushedCommit {
+            try test.write("mine", to: "mine.txt")
+            try await test.run("add", "--all")
+            try await test.run("commit", "--message", "mine")
+        }
+        let exclude: URL = test.repository.directory.appending(path: ".git/info/exclude")
+        try Data("/\(ignored)\n".utf8).write(to: exclude)
+        // With the name of the folder on GitHub, the file is where the folder has to be.
+        try test.write("my settings", to: ignored)
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(before.uncommittedCount == 0)
+
+        let refusal: GitRepository.WouldOverwriteChanges? = await #expect(
+            throws: GitRepository.WouldOverwriteChanges.self,
+        ) {
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        // Git itself names the file the way it is written on GitHub.
+        #expect(refusal?.files.map { $0.lowercased() } == [ignored.lowercased()])
+        #expect(try await test.repository.snapshot().headID == before.headID)
+        let settings: URL = test.repository.directory.appending(path: ignored)
+        #expect(try String(contentsOf: settings, encoding: .utf8) == "my settings")
+    }
+
     @Test
-    func `names the file that an unpushed commit stopped tracking`() async throws {
+    func `does not replace an ignored link to a folder`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        let folder: URL = test.repository.directory.appending(path: "vendor")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await test.commitOnGitHub("theirs", changing: "vendor/a.txt")
+        try await test.commit("mine")
+        try Data("/vendor\n".utf8).write(to: test.repository.directory.appending(path: ".git/info/exclude"))
+        let target: URL = test.parent.url.appending(path: "shared")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try Data("shared".utf8).write(to: target.appending(path: "a.txt"))
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: target)
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+
+        let refusal: GitRepository.WouldOverwriteChanges? = await #expect(
+            throws: GitRepository.WouldOverwriteChanges.self,
+        ) {
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        #expect(refusal?.files == ["vendor"])
+    }
+
+    @Test
+    func `pulls files and folders whose names only change their case`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try FileManager.default.createDirectory(
+            at: test.repository.directory.appending(path: "sources"),
+            withIntermediateDirectories: true,
+        )
+        try test.write("code", to: "sources/a.swift")
+        // Git cannot tell a file with this name from the newest commit unless the app tells it which one it means.
+        try test.write("head", to: "head")
+        try await test.commit("first")
+        try await test.run("mv", "file.txt", "File.txt")
+        try await test.run("mv", "sources", "moved")
+        try await test.run("mv", "moved", "Sources")
+        try await test.run("commit", "--message", "renamed")
+        try await test.run("push", "origin", "main")
+        try await test.run("reset", "--hard", "HEAD~1", "--")
+        try test.write("mine", to: "mine.txt")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "mine")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+
+        try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+
+        #expect(try await test.run("log", "--format=%s", "main") == "mine\nrenamed\nfirst")
+        #expect(try await test.run("ls-files") == "File.txt\nSources/a.swift\nhead\nmine.txt")
+    }
+
+    @Test
+    func `pulls when both sides stopped tracking the same file`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try test.write("mine", to: "settings.json")
+        try await test.commit("first")
+        try await test.run("rm", "--cached", "settings.json")
+        try await test.run("commit", "--message", "stopped tracking")
+        try await test.run("push", "origin", "main")
+        // The same change as another commit, as after merging a pull request.
+        try await test.run("commit", "--amend", "--message", "stopped tracking here")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+
+        try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+
+        #expect(try await test.run("log", "--format=%s") == "stopped tracking\nfirst")
+        let settings: URL = test.repository.directory.appending(path: "settings.json")
+        #expect(try String(contentsOf: settings, encoding: .utf8) == "mine")
+    }
+
+    @Test
+    func `counts thousands of files that are in the way`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        let folder: URL = test.repository.directory.appending(path: "generated")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for number in 1 ... 4200 {
+            try test.write("", to: "generated/\(number)")
+        }
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "added")
+        try await test.run("rm", "-r", "--cached", "--quiet", "generated")
+        try await test.run("commit", "--message", "stopped tracking")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+
+        let refusal: GitRepository.WouldOverwriteChanges? = await #expect(
+            throws: GitRepository.WouldOverwriteChanges.self,
+        ) {
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        #expect(refusal?.files.count == 4200)
+    }
+
+    @Test(arguments: [true, false])
+    func `names the file that an unpushed commit stopped tracking`(isIgnored: Bool) async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")
         try await test.commitOnGitHub("theirs", changing: "theirs.txt")
@@ -372,6 +504,10 @@ struct GitRepositoryTests {
         try await test.run("add", "--all")
         try await test.run("commit", "--message", "added")
         try await test.run("rm", "--cached", "settings.json")
+        if isIgnored {
+            try test.write("settings.json", to: ".gitignore")
+            try await test.run("add", ".gitignore")
+        }
         try await test.run("commit", "--message", "stopped tracking")
         let before: ProjectSnapshot = try await test.repository.snapshot()
 
@@ -383,7 +519,9 @@ struct GitRepositoryTests {
 
         #expect(refusal?.files == ["settings.json"])
         #expect(try await test.repository.snapshot().headID == before.headID)
-        #expect(try await test.run("status", "--porcelain") == "?? settings.json")
+        #expect(try await test.run("status", "--porcelain") == (isIgnored ? "" : "?? settings.json"))
+        let settings: URL = test.repository.directory.appending(path: "settings.json")
+        #expect(try String(contentsOf: settings, encoding: .utf8) == "mine")
     }
 
     @Test
