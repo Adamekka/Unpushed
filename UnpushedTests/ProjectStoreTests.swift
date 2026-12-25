@@ -166,6 +166,25 @@ struct ProjectStoreTests {
     }
 
     @Test
+    func `shows a pull that could not be undone until someone ends it`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try await test.commit("mine")
+        let locked: Git = try test.repository(running: "touch .git/index.lock", before: "'reset '*").git
+        let store: ProjectStore = .init(testing: test.parent.url) { locked.environment } threads: { _ in [:] }
+        await store.start()
+
+        store.pull(store.waiting[0].project)
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.waiting.isEmpty)
+        #expect(store.behind.isEmpty)
+        #expect(store.unlistedActions.map(\.name) == ["PlantCare"])
+        #expect(store.projects[0].problem?.details.contains("git rebase --abort") == true)
+    }
+
+    @Test
     func `lists a project an agent works in as behind`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")
@@ -580,22 +599,22 @@ struct ProjectStoreTests {
             return .init(uniqueKeysWithValues: commits.map { ($0.id, [thread]) })
         }
         await store.start()
-        #expect(store.pushesOfUnfinishedWork.isEmpty)
+        #expect(store.unlistedActions.isEmpty)
 
         store.push(store.waiting[0])
         try await self.wait { FileManager.default.fileExists(atPath: started.path(percentEncoded: false)) }
-        #expect(store.pushesOfUnfinishedWork.isEmpty)
+        #expect(store.unlistedActions.isEmpty)
         status = .running
         await store.refreshAfterActivation()
         #expect(store.waiting.isEmpty)
-        #expect(store.pushesOfUnfinishedWork.map(\.name) == ["PlantCare"])
+        #expect(store.unlistedActions.map(\.name) == ["PlantCare"])
 
         #expect(FileManager.default.createFile(atPath: finish.path(percentEncoded: false), contents: nil))
         try await self.wait { store.projects[0].activity == .idle }
-        #expect(store.pushesOfUnfinishedWork.map(\.name) == ["PlantCare"])
+        #expect(store.unlistedActions.map(\.name) == ["PlantCare"])
 
         store.dismissProblem(of: store.projects[0])
-        #expect(store.pushesOfUnfinishedWork.isEmpty)
+        #expect(store.unlistedActions.isEmpty)
     }
 
     @Test

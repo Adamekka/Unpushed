@@ -17,6 +17,11 @@ nonisolated struct GitRepository: Equatable {
     /// A pull has to rebase, and Git does not do that while tracked files have uncommitted changes.
     struct UncommittedChanges: Error {}
 
+    /// A pull ran into a conflict, and Git could not undo it.
+    struct UnfinishedRebase: Error {
+        let output: String
+    }
+
     /// The commits on GitHub change files that also have uncommitted changes here or that Git does not track here.
     struct WouldOverwriteChanges: Error {
         let files: [String]
@@ -265,7 +270,7 @@ nonisolated struct GitRepository: Equatable {
             return files.isEmpty ? error : WouldOverwriteChanges(files: files)
         }
 
-        func rebase() async throws {
+        func rebase(_ head: Commit.ID) async throws {
             do {
                 try await self.git.run(
                     [
@@ -293,9 +298,17 @@ nonisolated struct GitRepository: Equatable {
 
                 // Without the names, Git's own message still tells about the conflict.
                 let conflicts: Data? = try? await self.read(["diff", "--name-only", "--diff-filter=U", "-z"])
-                try await self.git.run(["rebase", "--abort"], in: self.directory, timeLimit: .unlimited)
+                do {
+                    // `git rebase --abort` would also discard what someone edited since the pull started, and commits
+                    // they added to the branch.
+                    for arguments in [["reset", "--merge", head], ["rebase", "--quit"], ["switch", branch.name]] {
+                        try await self.git.run(arguments, in: self.directory, timeLimit: .unlimited)
+                    }
+                } catch let failure as GitFailure {
+                    throw UnfinishedRebase(output: failure.output)
+                }
                 let files: [String] = (conflicts ?? Data()).split(separator: 0).map { String(gitOutput: $0) }
-                throw files.isEmpty ? error : PullConflict(files: files)
+                throw files.isEmpty ? refusal(error) : PullConflict(files: files)
             }
         }
 
@@ -309,8 +322,8 @@ nonisolated struct GitRepository: Equatable {
         // Stopped halfway, Git would leave the project between two states. Neither Stop nor a time limit reaches a task
         // of its own.
         try await Task {
-            if hasUnpushed {
-                try await rebase()
+            if hasUnpushed, let head {
+                try await rebase(head)
             } else {
                 do {
                     // Unlike a rebase, this works while other files have uncommitted changes. Git would replace a file

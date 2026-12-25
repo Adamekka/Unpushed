@@ -540,6 +540,59 @@ struct GitRepositoryTests {
     }
 
     @Test
+    func `keeps what someone does while a pull runs into a conflict`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try test.write("first", to: "other.txt")
+        try test.write("first", to: "also mine.txt")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try test.write("mine", to: "also mine.txt")
+        try await test.commit("mine")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        let repository: GitRepository = try test.repository(
+            running: """
+                echo edited > other.txt
+                echo edited > 'also mine.txt'
+                echo new > new.txt
+                git update-ref refs/heads/main "$(git commit-tree -p main -m agent 'main^{tree}')"
+                """,
+            before: "'diff '*--diff-filter=U*",
+        )
+
+        await #expect(throws: GitRepository.PullConflict.self) {
+            try await repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        #expect(try await test.run("log", "--format=%s", "main") == "agent\nmine\nfirst")
+        #expect(try await test.run("status", "--short", "--branch") ==
+            "## main\n M \"also mine.txt\"\n M other.txt\n?? new.txt")
+        #expect(try await test.run("diff").components(separatedBy: "+edited").count == 3)
+    }
+
+    @Test
+    func `leaves a conflict alone when undoing it would discard an edit`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try test.write("first", to: "other.txt")
+        try await test.commit("first")
+        try test.write("theirs", to: "other.txt")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try await test.commit("mine")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        let repository: GitRepository = try test.repository(
+            running: "echo edited > other.txt",
+            before: "'diff '*--diff-filter=U*",
+        )
+
+        let failure: GitRepository.UnfinishedRebase? = await #expect(throws: GitRepository.UnfinishedRebase.self) {
+            try await repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        #expect(failure?.output.contains("other.txt") == true)
+        #expect(try String(contentsOf: test.directory.appending(path: "other.txt"), encoding: .utf8) == "edited\n")
+        #expect(try await test.run("status").contains("You are currently rebasing"))
+    }
+
+    @Test
     func `leaves a rebase that someone else started alone`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")
@@ -564,31 +617,8 @@ struct GitRepositoryTests {
         try await test.commit("mine")
         let shown: ProjectSnapshot = try await test.repository.snapshot()
 
-        // Starts the other rebase right before the one of the app, after the app checked the project.
-        let path: String = try #require(TestRepository.environment["PATH"])
-        let tools: URL = test.parent.url.appending(path: "tools", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
-        let git: URL = tools.appending(path: "git")
-        try Data(
-            """
-            #!/bin/sh
-            PATH="\(path)"
-            [ "$2" = --no-autostash ] && git rebase origin/main > /dev/null 2>&1
-            exec git "$@"
-
-            """.utf8,
-        ).write(to: git)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: git.path(percentEncoded: false),
-        )
-        let repository: GitRepository = .init(
-            directory: test.directory,
-            name: "PlantCare",
-            git: Git(loginEnvironment: TestRepository.environment.merging([
-                "PATH": "\(tools.path(percentEncoded: false)):\(path)",
-            ]) { $1 }),
-        )
+        // After the app checked the project.
+        let repository: GitRepository = try test.repository(running: "git rebase origin/main", before: "'rebase '*")
 
         await #expect(throws: GitRepository.ChangedMeanwhile.self) {
             try await repository.pull(shown.incoming[0], of: self.main, head: shown.headID)

@@ -92,13 +92,22 @@ final class ProjectStore {
             .sorted { $0.project.name.localizedStandardCompare($1.project.name) == .orderedAscending }
     }
 
-    /// Projects whose thread continued during a push or after it failed, so none of their work is waiting anymore.
-    var pushesOfUnfinishedWork: [Project] {
+    /// Projects whose push or failed pull is in no other list, because none of their work is waiting anymore. A thread
+    /// can continue during a push, and a pull that could not be undone leaves no branch checked out.
+    var unlistedActions: [Project] {
         self.projects.filter { project in
             guard
                 project.finishedWork == nil,
-                // The list of projects behind GitHub shows the push as well.
-                project.snapshot?.incoming.isEmpty == true,
+                // The list of projects behind GitHub shows them as well.
+                project.snapshot?.incoming.isEmpty == true else
+            {
+                return false
+            }
+
+            if project.problem != nil, case .pull = self.failedActions[project.id] {
+                return true
+            }
+            guard
                 let run: PushRun = self.pushRuns[project.id],
                 // The page of staging and prod leads back to releases.
                 case .branch = run.destination else

@@ -84,6 +84,18 @@ nonisolated struct Problem: Hashable {
                     """
                 }
 
+            case let failure as GitRepository.UnfinishedRebase:
+                self.init(
+                    title: title,
+                    details: """
+                        The pull stopped halfway, and Git could not undo it:
+                        \(failure.output)
+
+                        Ask an agent in T3 Code, or run `git rebase --abort` in the project. That discards edits made \
+                        since the pull started.
+                        """,
+                )
+
             case is GitRepository.UncommittedChanges:
                 self.init(
                     title: title,

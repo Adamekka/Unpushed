@@ -85,6 +85,38 @@ final class TestRepository {
         )
     }
 
+    /// The same clone, but `script` runs right before each Git command of the app whose arguments match `pattern`, as
+    /// if
+    /// someone else did it at that moment. The script finds the real Git first.
+    func repository(running script: String, before pattern: String) throws -> GitRepository {
+        let path: String = Self.environment["PATH"]!
+        let tools: URL = self.parent.url.appending(path: "tools", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        let git: URL = tools.appending(path: "git")
+        try Data(
+            """
+            #!/bin/sh
+            PATH="\(path)"
+            case "$*" in
+                \(pattern)) (\(script)) > /dev/null 2>&1 ;;
+            esac
+            exec git "$@"
+
+            """.utf8,
+        ).write(to: git)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: git.path(percentEncoded: false),
+        )
+        return GitRepository(
+            directory: self.directory,
+            name: self.repository.name,
+            git: Git(loginEnvironment: Self.environment.merging([
+                "PATH": "\(tools.path(percentEncoded: false)):\(path)",
+            ]) { $1 }),
+        )
+    }
+
     /// Uses the real lefthook, because the app depends on what it prints and when it skips checks.
     func installLefthook(_ configuration: String) async throws {
         try self.write(configuration, to: "lefthook.yml")

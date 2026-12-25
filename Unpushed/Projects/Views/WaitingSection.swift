@@ -18,7 +18,7 @@ struct WaitingSection: View {
                 let incoming: [Commit] = work.snapshot.incoming.filter { $0.matches(self.search, in: work.project) }
                 return parts.isEmpty && incoming.isEmpty ? nil : (work, parts, incoming)
             }
-        let pushes: [Project] = self.store.pushesOfUnfinishedWork.filter { project in
+        let unlisted: [Project] = self.store.unlistedActions.filter { project in
             self.search.isEmpty || project.name.localizedStandardContains(self.search)
         }
 
@@ -28,7 +28,7 @@ struct WaitingSection: View {
             }
             if self.store.isReadingThreads {
                 CheckingThreadsRow()
-            } else if waiting.isEmpty, pushes.isEmpty, self.search.isEmpty, self.store.unreadable.isEmpty {
+            } else if waiting.isEmpty, unlisted.isEmpty, self.search.isEmpty, self.store.unreadable.isEmpty {
                 // A project that could not be read may still have something waiting.
                 Label(
                     self.store.inProgress.isEmpty ? "Everything is pushed" : "Nothing is waiting",
@@ -36,7 +36,7 @@ struct WaitingSection: View {
                 )
                 .foregroundStyle(.green)
             }
-            ForEach(pushes) { project in
+            ForEach(unlisted) { project in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(project.name)
                         .font(.headline)
