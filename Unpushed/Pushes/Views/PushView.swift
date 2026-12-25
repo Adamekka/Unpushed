@@ -71,7 +71,7 @@ struct PushView: View {
     }
 
     private var title: String {
-        let commits: String = self.run.commitCount.counting("commit")
+        let commits: String = self.run.commits.count.counting("commit")
         return switch (self.run.state, self.run.destination) {
             case let (.failed(problem), _):
                 problem.title
@@ -111,8 +111,16 @@ struct PushView: View {
                         // Someone can check out another branch while this page is open.
                         branch.name == name
                     {
-                        Button("Push \(work.commits.count) Again") { self.store.push(work) }
+                        if let new: Commit = work.commits.first(where: { !self.run.commits.contains($0) }) {
+                            // Usually an agent fixed what failed, and the user has not read that yet.
+                            Button("Show New Commit") {
+                                self.store.selection = .commit(new, project: project.id, section: .waiting)
+                            }
                             .buttonStyle(.borderedProminent)
+                        } else {
+                            Button("Push \(work.commits.count) Again") { self.store.push(work) }
+                                .buttonStyle(.borderedProminent)
+                        }
                     }
 
                 case (.failed, _), (.running, _), (.stopped, _), (.succeeded, _):

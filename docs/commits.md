@@ -44,7 +44,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - A check that lefthook skipped is shown as skipped, never as passed.
 - After a failure, the lines that say what went wrong are repeated above the full output, because they are hard to find among thousands of others. Lines that only repeat an error or say that there was one are left out.
 - The output follows the newest line until the user scrolls away from it. Find searches it.
-- Push Again is offered only while the branch of the failed push is still checked out and has finished commits.
+- Push Again is offered only while the branch of the failed push is still checked out and has finished commits. When there are commits that were not part of that push, usually because an agent fixed what failed, the page offers to show the newest of them instead, because the user has not read it yet.
 - The project's row in the list shows the running check and its newest line. It opens the page. After a failure the row shows the reason, and Show All opens the page. The row stays under Waiting when the thread continues in the meantime, for example to fix a failed check, but without its commits.
 - When a push fails while another app is active, the Dock icon bounces once.
 - The checks are listed only for repositories with a `lefthook.yml` whose hooks are installed. Other hooks run too, but only their output is shown.

@@ -768,7 +768,7 @@ final class ProjectStore {
             case let .push(work, branch):
                 PushRun(
                     projectID: project.id,
-                    commitCount: work.commits.count,
+                    commits: work.commits,
                     destination: .branch(branch.name),
                     threads: work.threads,
                 )
@@ -776,7 +776,7 @@ final class ProjectStore {
             case let .release(environments):
                 PushRun(
                     projectID: project.id,
-                    commitCount: environments.unreleased.count,
+                    commits: environments.unreleased,
                     destination: .prod,
                     threads: [],
                 )

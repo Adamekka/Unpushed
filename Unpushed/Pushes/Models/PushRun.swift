@@ -59,7 +59,7 @@ final class PushRun {
     private static let checkPrefix: String = "│ "
 
     let projectID: Project.ID
-    let commitCount: Int
+    let commits: [Commit]
     let destination: Destination
     /// The threads that made the commits. Empty for a release.
     let threads: [T3Thread]
@@ -72,9 +72,9 @@ final class PushRun {
     /// The part of the last line that has not ended yet.
     @ObservationIgnored private var unfinishedLine: Data = .init()
 
-    init(projectID: Project.ID, commitCount: Int, destination: Destination, threads: [T3Thread]) {
+    init(projectID: Project.ID, commits: [Commit], destination: Destination, threads: [T3Thread]) {
         self.projectID = projectID
-        self.commitCount = commitCount
+        self.commits = commits
         self.destination = destination
         self.threads = threads
         self.uploadStartedAt = .now

@@ -133,7 +133,7 @@ struct PushRunTests {
     private func run(checks: [String]) -> PushRun {
         let run: PushRun = .init(
             projectID: URL(filePath: "/Demo"),
-            commitCount: 1,
+            commits: [],
             destination: .branch("main"),
             threads: [],
         )
