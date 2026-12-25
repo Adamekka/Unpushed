@@ -22,6 +22,11 @@ nonisolated struct GitRepository: Equatable {
         let output: String
     }
 
+    /// A rebase leaves out merges, and one of the unpushed ones has changes of its own.
+    struct WouldLoseMergeChanges: Error {
+        let files: [String]
+    }
+
     /// The commits on GitHub change files that also have uncommitted changes here or that Git does not track here.
     struct WouldOverwriteChanges: Error {
         let files: [String]
@@ -240,9 +245,7 @@ nonisolated struct GitRepository: Equatable {
     /// `commit` is the newest listed one on GitHub. The user has not seen a later one yet. `head` is the newest listed
     /// one on this Mac. A later one can be from an agent that still works on it.
     func pull(_ commit: Commit, of branch: ProjectSnapshot.LocalBranch, head: Commit.ID?) async throws {
-        let isOnGitHub: Bool = try await self.isOnGitHub(commit, branch: branch.name)
-        let status: Status = try await self.status()
-        guard isOnGitHub, status.branch == branch.name, status.head == head else {
+        guard try await self.isOnGitHub(commit, branch: branch.name) else {
             throw ChangedMeanwhile()
         }
 
@@ -314,11 +317,32 @@ nonisolated struct GitRepository: Equatable {
 
         let hasUnpushed: Bool = try await head.asyncMap { try await self.count([$0, "--not", commit.id]) > 0 } ?? false
         if hasUnpushed, let head {
-            let files: [String] = try await self.untrackedFiles(inTheWayOfRebasing: head, onto: commit.id)
+            // Everything that differs from what Git itself makes of the merge, such as a solved conflict.
+            let changes: Data = try await self.read(
+                [
+                    "log", "-z", "--no-show-signature", "--format=", "--name-only", "--merges", "--remerge-diff",
+                    "\(commit.id)..\(head)", "--",
+                ],
+            )
+            let files: [String] = Set(changes.split(separator: 0).map { String(gitOutput: $0) }).sorted()
+            guard files.isEmpty else {
+                throw WouldLoseMergeChanges(files: files)
+            }
+        }
+        if let head {
+            let files: [String] = hasUnpushed
+                ? try await self.untrackedFiles(inTheWayOfRebasing: head, onto: commit.id)
+                : try await self.deletedFiles(changedBetween: head, and: commit.id)
             guard files.isEmpty else {
                 throw WouldOverwriteChanges(files: files)
             }
         }
+        // Comes last, because an agent can switch to another branch or commit while the checks above run.
+        let status: Status = try await self.status()
+        guard status.branch == branch.name, status.head == head else {
+            throw ChangedMeanwhile()
+        }
+
         // Stopped halfway, Git would leave the project between two states. Neither Stop nor a time limit reaches a task
         // of its own.
         try await Task {
@@ -338,6 +362,18 @@ nonisolated struct GitRepository: Equatable {
                 }
             }
         }.value
+    }
+
+    /// The files whose deletion is not committed that moving from `head` to `commit` would bring back without a word.
+    private func deletedFiles(changedBetween head: Commit.ID, and commit: Commit.ID) async throws -> [String] {
+        let deleted: Data = try await self.read(["ls-files", "--deleted", "-z"])
+        let changed: Data = try await self.read(
+            ["diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", head, commit, "--"],
+        )
+        return Set(deleted.split(separator: 0))
+            .intersection(changed.split(separator: 0))
+            .map { String(gitOutput: $0) }
+            .sorted()
     }
 
     /// The files Git does not track that a rebase of `head` onto `commit` would replace.

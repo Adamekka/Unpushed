@@ -363,6 +363,64 @@ struct GitRepositoryTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func `does not lose what a merge changed on its own`(isChangedWhileMerging: Bool) async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        try await test.run("switch", "--create", "side")
+        try test.write("side", to: "side.txt")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "side")
+        try await test.run("switch", "main")
+        try await test.commit("mine")
+        try await test.run("merge", "--no-commit", "side")
+        if isChangedWhileMerging {
+            try test.write("both", to: "both.txt")
+            try await test.run("add", "--all")
+        }
+        try await test.run("commit", "--message", "merge")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+
+        do {
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+            #expect(!isChangedWhileMerging)
+            #expect(try await test.run("ls-files") == "file.txt\nside.txt\ntheirs.txt")
+        } catch let refusal as GitRepository.WouldLoseMergeChanges {
+            #expect(isChangedWhileMerging)
+            #expect(refusal.files == ["both.txt"])
+            #expect(try await test.repository.snapshot().headID == before.headID)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func `does not bring back a deleted file`(isStaged: Bool) async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try test.write("first", to: "gone on both sides.txt")
+        try await test.commit("first")
+        try await test.run("rm", "gone on both sides.txt")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        for file in ["file.txt", "gone on both sides.txt"] {
+            if isStaged {
+                try await test.run("rm", file)
+            } else {
+                try FileManager.default.removeItem(at: test.directory.appending(path: file))
+            }
+        }
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+
+        let refusal: GitRepository.WouldOverwriteChanges? = await #expect(
+            throws: GitRepository.WouldOverwriteChanges.self,
+        ) {
+            try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        #expect(refusal?.files == ["file.txt"])
+        #expect(try await test.repository.snapshot().headID == before.headID)
+        #expect(!FileManager.default
+            .fileExists(atPath: test.directory.appending(path: "file.txt").path(percentEncoded: false)))
+    }
+
     @Test(arguments: [true, false], ["local.json", "Local.json", "local"])
     func `does not replace a file that Git ignores`(hasUnpushedCommit: Bool, ignored: String) async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
@@ -590,6 +648,27 @@ struct GitRepositoryTests {
         #expect(failure?.output.contains("other.txt") == true)
         #expect(try String(contentsOf: test.directory.appending(path: "other.txt"), encoding: .utf8) == "edited\n")
         #expect(try await test.run("status").contains("You are currently rebasing"))
+    }
+
+    @Test(arguments: [true, false])
+    func `does not pull into a branch someone switched to while it was checked`(hasUnpushedCommit: Bool) async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.run("branch", "other")
+        try await test.commitOnGitHub("theirs", changing: "theirs.txt")
+        if hasUnpushedCommit {
+            try await test.commit("mine")
+        }
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        // The last check that reads what the pull would change.
+        let repository: GitRepository = try test.repository(running: "git switch other", before: "'ls-files '*")
+
+        await #expect(throws: GitRepository.ChangedMeanwhile.self) {
+            try await repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        #expect(try await test.run("log", "--format=%s", "other") == "first")
+        #expect(try await test.run("rev-parse", "main") == before.headID)
     }
 
     @Test

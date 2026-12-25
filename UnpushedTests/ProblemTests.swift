@@ -49,6 +49,7 @@ struct ProblemTests {
         let files: [String] = (1 ... count).map { "File\($0).swift" }
         for error: any Error in [
             GitRepository.PullConflict(files: files),
+            GitRepository.WouldLoseMergeChanges(files: files),
             GitRepository.WouldOverwriteChanges(files: files),
         ] {
             let problem: Problem = .init(title: "Could not pull", error: error)

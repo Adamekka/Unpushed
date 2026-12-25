@@ -74,6 +74,17 @@ nonisolated struct Problem: Hashable {
                     """
                 }
 
+            case let refusal as GitRepository.WouldLoseMergeChanges:
+                self.init(title: title, files: refusal.files) { files in
+                    """
+                    One of your commits is a merge that also changed:
+                    \(files)
+
+                    The pull would lose that. Ask an agent in T3 Code to put your commits on top of the ones on \
+                    GitHub and keep it.
+                    """
+                }
+
             case let refusal as GitRepository.WouldOverwriteChanges:
                 self.init(title: title, files: refusal.files) { files in
                     """
