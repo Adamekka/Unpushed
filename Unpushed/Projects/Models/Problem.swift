@@ -6,8 +6,7 @@
 
 import Foundation
 
-nonisolated struct Problem: Hashable, Identifiable {
-    let id: UUID = .init()
+nonisolated struct Problem: Hashable {
     /// Hooks can print thousands of lines.
     private static let reasonLineCount: Int = 5
     /// A compiler can print a whole command in one line.

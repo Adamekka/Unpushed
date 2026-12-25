@@ -27,7 +27,8 @@ struct FetchStatusBar: View {
                     .popover(isPresented: self.$areProblemsShown) {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
-                                ForEach(problems) { problem in
+                                // Two clones of one repository can fail with the same problem.
+                                ForEach(problems.enumerated(), id: \.offset) { _, problem in
                                     ProblemView(problem: problem)
                                 }
                             }

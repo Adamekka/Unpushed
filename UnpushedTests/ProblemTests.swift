@@ -59,4 +59,16 @@ struct ProblemTests {
             #expect(files.allSatisfy(problem.details.contains))
         }
     }
+
+    @Test
+    func `is the same as before when a project fails for the same reason again`() {
+        func problem(_ output: String) -> Problem {
+            .init(title: "Could not read PlantCare", error: GitFailure(command: "git status", output: output))
+        }
+
+        let first: Problem = problem("fatal: bad object HEAD")
+        let again: Problem = problem("fatal: bad object HEAD")
+        #expect(first == again)
+        #expect(first != problem("fatal: not a git repository"))
+    }
 }
