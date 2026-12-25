@@ -114,15 +114,16 @@ nonisolated struct Project: Equatable, Identifiable {
         }
 
         let threads: [Commit.ID: [T3Thread]] = self.threads.byCommit
-        var parts: [UnpushedWork.Part] = []
+        var groups: [(threads: [T3Thread], commits: [Commit])] = []
         for commit in snapshot.waiting {
             let makers: [T3Thread] = threads[commit.id] ?? []
-            if let last: UnpushedWork.Part = parts.last, last.threads == makers {
-                parts[parts.count - 1] = .init(threads: makers, commits: last.commits + [commit])
+            if groups.last?.threads == makers {
+                groups[groups.count - 1].commits.append(commit)
             } else {
-                parts.append(.init(threads: makers, commits: [commit]))
+                groups.append((makers, [commit]))
             }
         }
+        let parts: [UnpushedWork.Part] = groups.map(UnpushedWork.Part.init)
 
         // Pushing a commit also pushes everything below it.
         let lastUnfinished: Int? = parts.lastIndex { !$0.threads.allSatisfy(\.isFinished) }
