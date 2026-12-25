@@ -22,7 +22,7 @@ struct RepositoryWatcherTests {
             try await markers.append(.init(name: "Marker\(index)"))
         }
         var reported: Set<URL> = []
-        let watcher: RepositoryWatcher = .init(
+        let watcher: RepositoryWatcher = try .init(
             directories: [watched, unchanged.directory] + markers.map(\.directory),
             since: RepositoryWatcher.latestEvent,
         ) { reported.formUnion($0) }

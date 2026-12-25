@@ -438,7 +438,9 @@ final class ProjectStore {
         let after: Set<Project.ID> = .init(self.projects.map(\.id))
         self.pausedFetches = self.pausedFetches.filter { after.contains($0.key) }
         if self.watcher == nil || before != after {
-            self.watcher = RepositoryWatcher(directories: Array(after), since: start) { [weak self] changed in
+            // Without this, the next attempt would keep the old one, which does not know the new clones.
+            self.watcher = nil
+            self.watcher = try RepositoryWatcher(directories: Array(after), since: start) { [weak self] changed in
                 Task {
                     await self?.refresh(changed)
                 }

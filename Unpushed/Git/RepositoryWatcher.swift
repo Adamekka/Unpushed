@@ -9,6 +9,9 @@ import Foundation
 
 /// Reports repositories whose commits, branches or index changed on disk.
 final class RepositoryWatcher {
+    /// macOS does not report changes to files. Without them the lists would stay as they are.
+    struct Unavailable: Error {}
+
     /// File events have increasing numbers.
     typealias EventID = UInt64
 
@@ -26,7 +29,7 @@ final class RepositoryWatcher {
     private var stream: FSEventStreamRef? = nil
 
     /// Also reports what changed between `start` and now.
-    init(directories: [URL], since start: EventID, onChange: @escaping (Set<URL>) -> Void) {
+    init(directories: [URL], since start: EventID, onChange: @escaping (Set<URL>) -> Void) throws {
         self.onChange = onChange
         // Watching only `.git` skips the constant file activity of builds in the working trees.
         self.repositories = directories.map { directory in
@@ -66,12 +69,13 @@ final class RepositoryWatcher {
             FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents),
         )
         guard let stream: FSEventStreamRef = self.stream else {
-            assertionFailure("FSEvents accepts any list of existing directories.")
-            return
+            throw Unavailable()
         }
 
         FSEventStreamSetDispatchQueue(stream, .main)
-        FSEventStreamStart(stream)
+        guard FSEventStreamStart(stream) else {
+            throw Unavailable()
+        }
     }
 
     isolated deinit {

@@ -119,6 +119,12 @@ nonisolated struct Problem: Hashable {
                     details: "Prod changed after the commits were listed. Release again to see the new list.",
                 )
 
+            case is RepositoryWatcher.Unavailable:
+                self.init(
+                    title: title,
+                    details: "macOS does not tell the app when projects change. Restart the Mac if this stays.",
+                )
+
             case is GitRepository.TooLarge:
                 self.init(title: title, details: "This commit is too large to show here.")
 
