@@ -7,7 +7,7 @@
 import Foundation
 
 /// Unpushed work outside the checked-out branch and missing from it, such as an agent's worktree.
-nonisolated struct OtherBranch: Identifiable {
+nonisolated struct OtherBranch: Equatable, Identifiable {
     enum Location: Hashable {
         case branch(String)
         /// A worktree with no branch checked out.

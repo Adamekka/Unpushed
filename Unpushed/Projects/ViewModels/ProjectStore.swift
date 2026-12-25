@@ -632,7 +632,12 @@ final class ProjectStore {
             return
         }
 
-        change(&self.projects[index])
+        var project: Project = self.projects[index]
+        change(&project)
+        // Every change makes SwiftUI build all lists again, and most of the time a project was read for nothing.
+        if project != self.projects[index] {
+            self.projects[index] = project
+        }
     }
 
     // MARK: - Actions

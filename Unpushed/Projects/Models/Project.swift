@@ -6,7 +6,7 @@
 
 import Foundation
 
-nonisolated struct Project: Identifiable {
+nonisolated struct Project: Equatable, Identifiable {
     enum Activity {
         /// Reads the result of an action. There is nothing left to stop.
         case finishing
@@ -17,12 +17,12 @@ nonisolated struct Project: Identifiable {
         case releasing
     }
 
-    enum State {
+    enum State: Equatable {
         case loaded(ProjectSnapshot)
         case unreadable(Problem)
     }
 
-    enum Threads {
+    enum Threads: Equatable {
         /// The threads that made each commit. A commit no agent made has none.
         case known([Commit.ID: [T3Thread]])
         case reading

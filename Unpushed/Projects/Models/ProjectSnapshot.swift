@@ -5,7 +5,7 @@
 //
 
 /// Everything the app shows about one repository, read at one moment.
-nonisolated struct ProjectSnapshot {
+nonisolated struct ProjectSnapshot: Equatable {
     enum Checkout: Equatable {
         case branch(LocalBranch)
         case detached

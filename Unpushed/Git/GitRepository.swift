@@ -6,7 +6,7 @@
 
 import Foundation
 
-nonisolated struct GitRepository {
+nonisolated struct GitRepository: Equatable {
     /// The commits on screen are no longer on their branch, for example because an agent amended them.
     struct ChangedMeanwhile: Error {}
     /// The unpushed commits do not fit on top of the ones on GitHub.
@@ -201,8 +201,9 @@ nonisolated struct GitRepository {
     func fetch() async throws {
         func fetchOnce() async throws {
             // Without pruning, branches deleted on GitHub would count as being there forever, so GitHub Desktop does it
-            // too. The other options stop Git from touching `FETCH_HEAD` and `origin/HEAD` when nothing is new. The
-            // file watcher would then make the app read every project again.
+            // too. The first option stops Git from touching `origin/HEAD` when nothing is new. The file watcher would
+            // then make the app read every project again. The other one keeps the `FETCH_HEAD` an agent may be about to
+            // merge.
             try await self.git.run(
                 [
                     "-c", "remote.origin.followRemoteHEAD=never",

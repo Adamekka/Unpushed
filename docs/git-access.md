@@ -4,6 +4,7 @@
 - The app is not sandboxed, because it runs Git, hooks and T3 Code's command-line tool in `~/Coding`, and reads T3 Code's database.
 - Reading never takes Git's optional locks, so it does not get in an agent's way.
 - Changes to commits, branches and the index appear about a second after they happen. Edited files are counted again when the app becomes active.
+- Other files in `.git` do not count as a change. Git's `core.fsmonitor` and T3 Code write there every few seconds, and reading a project each time would slow down the app and the Mac.
 
 ## Checking GitHub
 
@@ -24,6 +25,4 @@
 
 - Stop and time limits ask Git and its hooks to end. A hook that ignores the request keeps its project busy until it finishes.
 - Stopping a push while a backend's database tests run leaves their Docker containers behind, up to three each time, the same as Control-C in a terminal. They stay until a database test runs with a BackendUtils version that removes the containers of killed tests.
-- macOS can drop file events under heavy load. A change can then stay unnoticed until the app becomes active or Refresh.
-- Turning on Git's `core.fsmonitor` writes to `.git` constantly, so the app would refresh all the time.
 - The first push of a branch that tracks a remote other than `origin` makes it track `origin`.

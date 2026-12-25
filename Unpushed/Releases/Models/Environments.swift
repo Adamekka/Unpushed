@@ -5,8 +5,8 @@
 //
 
 /// The `staging` and `prod` branches on GitHub.
-nonisolated enum Environments {
-    struct Pair {
+nonisolated enum Environments: Equatable {
+    struct Pair: Equatable {
         let stagingCommit: Commit
         let prodCommit: Commit
         /// Commits of this Mac's staging branch that are not on GitHub, newest first.

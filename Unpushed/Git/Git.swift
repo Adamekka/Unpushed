@@ -7,7 +7,7 @@
 import Foundation
 import Synchronization
 
-nonisolated struct Git {
+nonisolated struct Git: Equatable {
     let environment: [String: String]
 
     init(loginEnvironment: [String: String]) {
