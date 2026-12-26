@@ -135,8 +135,7 @@ nonisolated struct GitRepository: Equatable {
         // Every query names commits instead of branches, so a commit or fetch in the meantime cannot mix two states.
         async let waiting: [Commit] = status.head.asyncMap { head in
             // Pushing a commit also pushes everything it is based on, which this order always lists below it. By date,
-            // a
-            // merge can bring in an older commit that is based on a newer one further down.
+            // a merge can bring in an older commit that is based on a newer one further down.
             try await self.log(["--topo-order", head, "--not"] + (pushed.map { [$0] } ?? ["--remotes=origin"]))
         } ?? []
         async let otherBranches: [OtherBranch] = self.otherBranches(
@@ -224,8 +223,8 @@ nonisolated struct GitRepository: Equatable {
             // Without pruning, branches deleted on GitHub would count as being there forever, so GitHub Desktop does it
             // too. The first option stops Git from touching `origin/HEAD` when nothing is new. The file watcher would
             // then make the app read every project again. `--no-write-fetch-head` keeps the `FETCH_HEAD` an agent may
-            // be
-            // about to merge. Personal settings can make Git prune tags too, including the ones that were never pushed.
+            // be about to merge. Personal settings can make Git prune tags too, including the ones that were never
+            // pushed.
             try await self.git.run(
                 [
                     "-c", "remote.origin.followRemoteHEAD=never",
@@ -355,9 +354,8 @@ nonisolated struct GitRepository: Equatable {
             } else {
                 do {
                     // Unlike a rebase, this works while other files have uncommitted changes. Personal settings can
-                    // make
-                    // Git stash the ones in the way, and applying the stash can fail. Git would also replace a file it
-                    // ignores, such as local settings, without a word.
+                    // make Git stash the ones in the way, and applying the stash can fail. Git would also replace a
+                    // file it ignores, such as local settings, without a word.
                     try await self.git.run(
                         ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "--quiet", commit.id],
                         in: self.directory,

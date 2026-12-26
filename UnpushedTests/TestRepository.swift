@@ -86,8 +86,7 @@ final class TestRepository {
     }
 
     /// The same clone, but `script` runs right before each Git command of the app whose arguments match `pattern`, as
-    /// if
-    /// someone else did it at that moment. The script finds the real Git first.
+    /// if someone else did it at that moment. The script finds the real Git first.
     func repository(running script: String, before pattern: String) throws -> GitRepository {
         let path: String = Self.environment["PATH"]!
         let tools: URL = self.parent.url.appending(path: "tools", directoryHint: .isDirectory)

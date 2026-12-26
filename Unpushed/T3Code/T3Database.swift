@@ -158,8 +158,7 @@ nonisolated struct T3Database {
                 }
             }
             // Git usually prints the new commit. A quiet command only has the time and its name. Many agents work at
-            // the
-            // same moment, and a script for another project can have a word such as "merge" in it too.
+            // the same moment, and a script for another project can have a word such as "merge" in it too.
             let candidates: [T3Thread.ID: Bool] = try .init(
                 (mentioning.isEmpty ? committing : mentioning).map { id, isNaming in try (top(of: id), isNaming) },
             ) { $0 || $1 }
