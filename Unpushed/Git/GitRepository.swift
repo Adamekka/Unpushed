@@ -284,8 +284,9 @@ nonisolated struct GitRepository: Equatable {
                         "rebase",
                         // Applying the stash can fail as well, and an agent may be editing these files.
                         "--no-autostash",
-                        // Personal settings can make Git move other branches too.
+                        // Personal settings can make Git move other branches too, and create the merges again.
                         "--no-update-refs",
+                        "--no-rebase-merges",
                         // Keeps the age of the commits, which also tells which thread made them.
                         "--committer-date-is-author-date",
                         commit.id,
@@ -309,8 +310,11 @@ nonisolated struct GitRepository: Equatable {
                 let conflicts: Data? = try? await self.read(["diff", "--name-only", "--diff-filter=U", "-z"])
                 do {
                     // `git rebase --abort` would also discard what someone edited since the pull started, and commits
-                    // they added to the branch.
-                    for arguments in [["reset", "--merge", head], ["rebase", "--quit"], ["switch", branch.name]] {
+                    // they added to the branch. It has to work until the branch is back, because it is what the user is
+                    // told to run when a step fails. `git switch` refuses to work during a rebase.
+                    for arguments in [
+                        ["reset", "--merge", head], ["checkout", branch.name, "--"], ["rebase", "--quit"],
+                    ] {
                         try await self.git.run(arguments, in: self.directory, timeLimit: .unlimited)
                     }
                 } catch let failure as GitFailure {

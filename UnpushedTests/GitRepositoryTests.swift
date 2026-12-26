@@ -426,6 +426,7 @@ struct GitRepositoryTests {
     @Test(arguments: [true, false])
     func `does not lose what a merge changed on its own`(isChangedWhileMerging: Bool) async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.run("config", "rebase.rebaseMerges", "true")
         try await test.commit("first")
         try await test.commitOnGitHub("theirs", changing: "theirs.txt")
         try await test.run("switch", "--create", "side")
@@ -446,6 +447,7 @@ struct GitRepositoryTests {
             try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
             #expect(!isChangedWhileMerging)
             #expect(try await test.run("ls-files") == "file.txt\nside.txt\ntheirs.txt")
+            #expect(try await test.run("log", "--merges").isEmpty)
         } catch let refusal as GitRepository.WouldLoseMergeChanges {
             #expect(isChangedWhileMerging)
             #expect(refusal.files == ["both.txt"])
@@ -708,6 +710,27 @@ struct GitRepositoryTests {
         #expect(failure?.output.contains("other.txt") == true)
         #expect(try String(contentsOf: test.directory.appending(path: "other.txt"), encoding: .utf8) == "edited\n")
         #expect(try await test.run("status").contains("You are currently rebasing"))
+    }
+
+    @Test
+    func `leaves a rebase the user can abort when only the branch cannot be checked out`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try await test.commit("mine")
+        let before: ProjectSnapshot = try await test.repository.snapshot()
+        let repository: GitRepository = try test.repository(
+            running: "touch .git/index.lock",
+            before: "'checkout '*|'switch '*",
+        )
+
+        await #expect(throws: GitRepository.UnfinishedRebase.self) {
+            try await repository.pull(before.incoming[0], of: self.main, head: before.headID)
+        }
+
+        try FileManager.default.removeItem(at: test.directory.appending(path: ".git/index.lock"))
+        try await test.run("rebase", "--abort")
+        #expect(try await test.repository.snapshot() == before)
     }
 
     @Test(arguments: [true, false])

@@ -54,7 +54,7 @@ final class ProjectStore {
     @ObservationIgnored private var changedWhileRefreshing: Set<Project.ID> = []
     @ObservationIgnored private var actions: [Project.ID: Task<ReleaseCandidate?, any Error>] = [:]
     /// The action behind each project's problem.
-    @ObservationIgnored private var failedActions: [Project.ID: Action] = [:]
+    @ObservationIgnored private var failedActions: [Project.ID: (action: Action, error: any Error)] = [:]
     /// Projects whose last fetch failed in a way that waiting does not fix. Only a manual refresh tries them again.
     @ObservationIgnored private var pausedFetches: [Project.ID: Problem] = [:]
     /// Set by a manual refresh, which includes the paused projects.
@@ -104,7 +104,7 @@ final class ProjectStore {
                 return false
             }
 
-            if project.problem != nil, case .pull = self.failedActions[project.id] {
+            if project.problem != nil, case .pull? = self.failedActions[project.id]?.action {
                 return true
             }
             guard
@@ -497,7 +497,7 @@ final class ProjectStore {
     /// Clears the problem of a failed action once someone did the same some other way, or its commits are gone.
     private func dropOutdatedProblem(of id: Project.ID) {
         guard
-            let action: Action = self.failedActions[id],
+            let (action, error): (Action, any Error) = self.failedActions[id],
             let snapshot: ProjectSnapshot = self.projects.first(where: { $0.id == id })?.snapshot else
         {
             return
@@ -509,7 +509,8 @@ final class ProjectStore {
 
             case .pull:
                 // A rebase checks out no branch until it ends, and then nothing counts as missing.
-                snapshot.checkout != .detached && snapshot.incoming.isEmpty
+                snapshot.checkout != .detached
+                    && (snapshot.incoming.isEmpty || error is GitRepository.UnfinishedRebase)
 
             case let .push(work, _):
                 !snapshot.waiting.contains(work.commits[0])
@@ -911,7 +912,7 @@ final class ProjectStore {
                     return (.stopped, nil)
                 }
 
-                self.failedActions[project.id] = action
+                self.failedActions[project.id] = (action, failure)
                 return failed(Problem(title: "Could not pull \(project.name)", error: failure))
 
             case let .push(work, localBranch):
@@ -946,13 +947,13 @@ final class ProjectStore {
                 try await project.repository.isOnGitHub(commit, branch: branch)
             }
             guard isSent else {
-                self.failedActions[project.id] = action
+                self.failedActions[project.id] = (action, failure)
                 return failure is CancellationError
                     ? (.stopped, nil)
                     : failed(Problem(title: title, error: failure))
             }
         } catch {
-            self.failedActions[project.id] = action
+            self.failedActions[project.id] = (action, failure)
             // A push that fails without a connection is ordinary. Anything else could have changed GitHub.
             if case .push = action, !(failure is CancellationError) {
                 return failed(Problem(title: title, error: failure))

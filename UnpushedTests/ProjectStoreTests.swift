@@ -182,6 +182,12 @@ struct ProjectStoreTests {
         #expect(store.behind.isEmpty)
         #expect(store.unlistedActions.map(\.name) == ["PlantCare"])
         #expect(store.projects[0].problem?.details.contains("git rebase --abort") == true)
+
+        try FileManager.default.removeItem(at: test.directory.appending(path: ".git/index.lock"))
+        try await test.run("rebase", "--abort")
+        await store.refreshEverything()
+        #expect(store.projects[0].problem == nil)
+        #expect(store.waiting.map { $0.snapshot.incoming.map(\.subject) } == [["theirs"]])
     }
 
     @Test
