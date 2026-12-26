@@ -191,6 +191,37 @@ struct ProjectStoreTests {
     }
 
     @Test
+    func `does not take what it read before a pull for the end of an unfinished one`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        try await test.commit("first")
+        try await test.commitOnGitHub("theirs", changing: "file.txt")
+        try await test.commit("mine")
+        let locked: Git = try test.repository(running: "touch .git/index.lock", before: "'reset '*").git
+        var isHeld: Bool = false
+        var isWaiting: Bool = false
+        let store: ProjectStore = .init(testing: test.parent.url) { locked.environment } threads: { _ in
+            while isHeld {
+                isWaiting = true
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return [:]
+        }
+        await store.start()
+
+        // Reads the project before the pull and gets its threads after it.
+        isHeld = true
+        let refresh: Task<Void, Never> = .init { await store.refreshAfterActivation() }
+        try await self.wait { isWaiting }
+        store.pull(store.waiting[0].project)
+        try await self.wait { store.projects[0].activity == .finishing }
+        isHeld = false
+        await refresh.value
+        try await self.wait { store.projects[0].activity == .idle }
+
+        #expect(store.projects[0].problem?.details.contains("git rebase --abort") == true)
+    }
+
+    @Test
     func `lists a project an agent works in as behind`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         try await test.commit("first")

@@ -487,7 +487,11 @@ final class ProjectStore {
                     $0.state = state
                     $0.threads = threads
                 }
-                self.dropOutdatedProblem(of: id)
+                // After a change in the meantime, this state can be older than the problem. The next round reads the
+                // project again.
+                if !self.changedWhileRefreshing.contains(id) {
+                    self.dropOutdatedProblem(of: id)
+                }
             } while self.changedWhileRefreshing.contains(id)
         }
         self.refreshes[id] = refresh
