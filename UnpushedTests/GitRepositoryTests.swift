@@ -954,6 +954,25 @@ struct GitRepositoryTests {
     }
 
     @Test
+    func `reads an unchanged project twice in the same order`() async throws {
+        let test: TestRepository = try await .init(name: "CoreUtils")
+        try await test.commit("first")
+        try await test.run("push", "--set-upstream", "origin", "main")
+        for name in ["a", "b", "c", "d", "e", "f"] {
+            // All are from the same second.
+            let commit: String = try await test.run(
+                "-c", "user.name=\(name)", "commit-tree", "-p", "main", "-m", name, "main^{tree}",
+            )
+            try await test.run("branch", name, commit)
+        }
+
+        let snapshot: ProjectSnapshot = try await test.repository.snapshot()
+        #expect(snapshot.otherBranches.count == 6)
+        #expect(snapshot.libraryBranches.map(\.name) == ["a", "b", "c", "d", "e", "f"])
+        #expect(try await test.repository.snapshot() == snapshot)
+    }
+
+    @Test
     func `compares a library branch only with its own copy on GitHub`() async throws {
         let test: TestRepository = try await .init(name: "CoreUtils")
         try await test.commit("first")

@@ -613,7 +613,9 @@ nonisolated struct GitRepository: Equatable {
 
     private func otherBranches(head: Commit.ID?, detachedWorktrees: [String: URL]) async throws -> [OtherBranch] {
         let entries: [(source: String, commit: Commit)] = try await self.logWithSources(
-            ["--branches"] + detachedWorktrees.keys + ["--not", "--remotes=origin"] + (head.map { [$0] } ?? []),
+            // Git lists a shared commit under the first one, so another order would count as a change.
+            ["--branches"] + detachedWorktrees.keys
+                .sorted() + ["--not", "--remotes=origin"] + (head.map { [$0] } ?? []),
         )
         let branches: [OtherBranch] = try await Array(Dictionary(grouping: entries, by: \.source))
             .concurrentMap(limit: 4) { source, entries in
@@ -629,7 +631,7 @@ nonisolated struct GitRepository: Equatable {
             }
         return branches
             .filter { !$0.commits.isEmpty }
-            .sorted { $0.commits[0].date > $1.commits[0].date }
+            .sorted { ($0.commits[0].date, $0.tipID) > ($1.commits[0].date, $1.tipID) }
     }
 
     /// The commits of `tip` whose changes `base` lacks.
@@ -677,7 +679,8 @@ nonisolated struct GitRepository: Equatable {
         let names: Set<String> = .init(references.localBranches.keys)
             .union(references.remoteBranches.keys)
             .subtracting([Self.libraryMainBranch, "HEAD"])
-        return try await Array(names).concurrentMap(limit: 4) { name in
+        // Another order would count as a change, and every change makes SwiftUI build all lists again.
+        return try await names.sorted().concurrentMap(limit: 4) { name in
             let local: Commit.ID? = references.localBranches[name]
             let remote: Commit.ID? = references.remoteBranches[name]
             let localCommits: [Commit] = try await local.asyncMap { try await self.unlanded(from: $0, on: main) } ?? []
