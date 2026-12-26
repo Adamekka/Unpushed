@@ -22,9 +22,9 @@ nonisolated struct GitRepository: Equatable {
         let output: String
     }
 
-    /// A rebase leaves out merges, and one of the unpushed ones has changes of its own.
-    struct WouldLoseMergeChanges: Error {
-        let files: [String]
+    /// One of the commits a pull has to rebase is a merge.
+    struct UnpushedMerge: Error {
+        let subject: String
     }
 
     /// The commits on GitHub change files that also have uncommitted changes here or that Git does not track here.
@@ -284,9 +284,8 @@ nonisolated struct GitRepository: Equatable {
                         "rebase",
                         // Applying the stash can fail as well, and an agent may be editing these files.
                         "--no-autostash",
-                        // Personal settings can make Git move other branches too, and create the merges again.
+                        // Personal settings can make Git move other branches too.
                         "--no-update-refs",
-                        "--no-rebase-merges",
                         // Keeps the age of the commits, which also tells which thread made them.
                         "--committer-date-is-author-date",
                         commit.id,
@@ -326,18 +325,13 @@ nonisolated struct GitRepository: Equatable {
         }
 
         let hasUnpushed: Bool = try await head.asyncMap { try await self.count([$0, "--not", commit.id]) > 0 } ?? false
-        if hasUnpushed, let head {
-            // Everything that differs from what Git itself makes of the merge, such as a solved conflict.
-            let changes: Data = try await self.read(
-                [
-                    "log", "-z", "--no-show-signature", "--format=", "--name-only", "--merges", "--remerge-diff",
-                    "\(commit.id)..\(head)", "--",
-                ],
-            )
-            let files: [String] = Set(changes.split(separator: 0).map { String(gitOutput: $0) }).sorted()
-            guard files.isEmpty else {
-                throw WouldLoseMergeChanges(files: files)
-            }
+        if
+            hasUnpushed, let head,
+            // A rebase takes a merge apart. That can lose changes without a conflict, for example how the merge solved
+            // one, and Git has no reliable way to tell.
+            let merge: Commit = try await self.log(["--merges", head, "--not", commit.id]).first
+        {
+            throw UnpushedMerge(subject: merge.subject)
         }
         if let head {
             let files: [String] = hasUnpushed

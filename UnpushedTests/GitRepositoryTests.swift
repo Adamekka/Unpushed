@@ -423,10 +423,9 @@ struct GitRepositoryTests {
         #expect(try await test.run("tag") == "local\nnewest")
     }
 
-    @Test(arguments: [true, false])
-    func `does not lose what a merge changed on its own`(isChangedWhileMerging: Bool) async throws {
+    @Test
+    func `does not take an unpushed merge apart`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
-        try await test.run("config", "rebase.rebaseMerges", "true")
         try await test.commit("first")
         try await test.commitOnGitHub("theirs", changing: "theirs.txt")
         try await test.run("switch", "--create", "side")
@@ -435,24 +434,18 @@ struct GitRepositoryTests {
         try await test.run("commit", "--message", "side")
         try await test.run("switch", "main")
         try await test.commit("mine")
-        try await test.run("merge", "--no-commit", "side")
-        if isChangedWhileMerging {
-            try test.write("both", to: "both.txt")
-            try await test.run("add", "--all")
-        }
-        try await test.run("commit", "--message", "merge")
+        try await test.run("merge", "--message", "merge", "side")
+        try test.write("last", to: "last.txt")
+        try await test.run("add", "--all")
+        try await test.run("commit", "--message", "last")
         let before: ProjectSnapshot = try await test.repository.snapshot()
 
-        do {
+        let refusal: GitRepository.UnpushedMerge? = await #expect(throws: GitRepository.UnpushedMerge.self) {
             try await test.repository.pull(before.incoming[0], of: self.main, head: before.headID)
-            #expect(!isChangedWhileMerging)
-            #expect(try await test.run("ls-files") == "file.txt\nside.txt\ntheirs.txt")
-            #expect(try await test.run("log", "--merges").isEmpty)
-        } catch let refusal as GitRepository.WouldLoseMergeChanges {
-            #expect(isChangedWhileMerging)
-            #expect(refusal.files == ["both.txt"])
-            #expect(try await test.repository.snapshot().headID == before.headID)
         }
+
+        #expect(refusal?.subject == "merge")
+        #expect(try await test.repository.snapshot() == before)
     }
 
     @Test(arguments: [true, false])

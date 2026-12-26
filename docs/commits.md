@@ -56,7 +56,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - The commits from GitHub are listed below the project with an arrow pointing down, so the user can read them before pulling.
 - Pull brings exactly the listed commits. The ones that reached GitHub since then are listed afterwards, for the next pull. If a listed one was removed from GitHub, nothing is pulled.
 - Pull moves the branch forward. Unpushed commits are rebased on top of GitHub's and keep their dates. The app never creates a merge commit.
-- An unpushed merge is replaced by the commits it merged, the same as with `git pull --rebase`. When the merge changed something on its own, such as solving a conflict, nothing is pulled, because a rebase would lose that.
+- When one of the unpushed commits is a merge, nothing is pulled, and the app names it. A rebase takes a merge apart, which can lose changes without a conflict, for example how the merge solved one. `git pull --rebase` does that without a word.
 - When the unpushed commits conflict with GitHub's, the project goes back to how it was, and the app names the files. A list shows the first five of them. Edits that someone makes in other files in the meantime stay.
 - When Git cannot undo such a pull, for example because another Git command locks the project or an edit would be lost, the app says so under Waiting, even when nothing of the project is waiting. The rebase is then unfinished. The commits are under [Other branches](#other-branches), or under Waiting without a branch when only checking out the branch failed.
 - Uncommitted changes always stay. With unpushed commits, Git refuses to pull while tracked files have some. Without unpushed commits, it refuses only when the pull changes the same files, which the app names the same way. A deleted file counts as changed. `git pull` brings it back without a word.
@@ -113,8 +113,10 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
   - a commit on GitHub adds a file inside a folder that is an ignored clone of its own here
   - the names differ only in the case of a letter with an accent
   - Git needs the name for a conflict, such as `name~HEAD`
+- When a clone is set up to copy the tags of GitHub exactly, checking GitHub deletes tags that were never pushed. None of the organization's clones is set up that way.
+- A pull brings a deleted file back when a commit on GitHub only changed upper and lower case in its name.
 - When a pull into a conflict is undone in a clone with a `post-checkout` hook that fails, the rebase stays unfinished without a message, although the branch is checked out again. None of the organization's clones has such a hook.
-- When someone stages or commits something, or edits a file with a conflict, while a pull is running into that conflict, the app undoes it together with the pull. That takes about a second, and only an agent without unpushed commits can be working there.
+- When someone works in the project while a pull is running into a conflict, the app undoes some of it together with the pull: what they staged or committed, their edits of a file with a conflict, a file they deleted, and what they wrote to a file that the commits from GitHub stopped tracking. That takes about a second, and only an agent without unpushed commits can be working there.
 - Finished commits below an unfinished merge cannot be pushed when they come from a side branch that is older than GitHub's branch. GitHub refuses the push, and the app offers no pull until the agent of the merge is done.
 - A pull is refused for no reason when an unpushed commit added a file, a later one stopped tracking it, and both reached GitHub as other commits. Moving the file away for the pull helps.
 - Quitting in the moment a pull runs into a conflict leaves the rebase unfinished, and the app does not say so after the next launch. The commits are then under "Other branches", and `git rebase --abort` undoes it.
