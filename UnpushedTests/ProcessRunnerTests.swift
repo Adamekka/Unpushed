@@ -36,9 +36,10 @@ struct ProcessRunnerTests {
     @Test
     func `does not wait for a background process holding the output`() async throws {
         let start: ContinuousClock.Instant = .now
-        let output: ProcessRunner.Output = try await self.run("sleep 5 & echo done", timeLimit: .unlimited)
+        let output: ProcessRunner.Output = try await self.run("sleep 30 & echo done", timeLimit: .unlimited)
         #expect(String(gitOutput: output.standardOutput) == "done\n")
-        #expect(start.duration(to: .now) < .seconds(3))
+        // On a busy Mac, starting the command alone can take several seconds.
+        #expect(start.duration(to: .now) < .seconds(20))
     }
 
     @Test
