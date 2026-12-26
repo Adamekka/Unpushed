@@ -551,6 +551,9 @@ struct ProjectStoreTests {
         status = .waiting
         await store.refreshAfterActivation()
         #expect(commits.map { store.projects[0].pushableWork(from: $0)?.commits.count } == [nil, 3, 2, 1])
+        // A fix for a failed push of the two oldest ones counts, although a running agent committed on top of it.
+        #expect(store.projects[0].newestPushableCommit(besides: Array(commits[2...])) == commits[1])
+        #expect(store.projects[0].newestPushableCommit(besides: Array(commits[1...])) == nil)
         #expect(store.waiting.map { $0.commits.map(\.subject) } == [["finished"]])
 
         try store.push(#require(store.projects[0].pushableWork(from: commits[1])))

@@ -45,7 +45,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - A check that lefthook skipped is shown as skipped, never as passed.
 - After a failure, the lines that say what went wrong are repeated above the full output, because they are hard to find among thousands of others. Lines that only repeat an error or say that there was one are left out.
 - The output follows the newest line until the user scrolls away from it. Find searches it.
-- Push Again sends the commits of the failed push again. It is offered only while their branch is still checked out and no agent is running on them. When there are commits that did not exist at the time of that push, usually because an agent fixed what failed, the page offers to show the newest of them instead, because the user has not read it yet.
+- Push Again sends the commits of the failed push again. It is offered only while their branch is still checked out and no agent is running on them. When there are commits that did not exist at the time of that push, usually because an agent fixed what failed, the page offers to show the newest of them that can be pushed instead, because the user has not read it yet.
 - The project's row in the list shows the running check and its newest line. It opens the page. After a failure the row shows the reason, and Show All opens the page. The row stays under Waiting when the thread continues in the meantime, for example to fix a failed check, but without its commits.
 - When a push fails while another app is active, the Dock icon bounces once.
 - The checks are listed only for repositories with a `lefthook.yml` whose hooks are installed. Other hooks run too, but only their output is shown.
@@ -58,7 +58,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - Pull moves the branch forward. Unpushed commits are rebased on top of GitHub's and keep their dates. The app never creates a merge commit.
 - An unpushed merge is replaced by the commits it merged, the same as with `git pull --rebase`. When the merge changed something on its own, such as solving a conflict, nothing is pulled, because a rebase would lose that.
 - When the unpushed commits conflict with GitHub's, the project goes back to how it was, and the app names the files. A list shows the first five of them. Edits that someone makes in other files in the meantime stay.
-- When Git cannot undo such a pull, for example because another Git command locks the project or an edit would be lost, the app says so under Waiting, even when nothing of the project is waiting. The rebase is then unfinished, and the commits are under [Other branches](#other-branches).
+- When Git cannot undo such a pull, for example because another Git command locks the project or an edit would be lost, the app says so under Waiting, even when nothing of the project is waiting. The rebase is then unfinished. The commits are under [Other branches](#other-branches), or under Waiting without a branch when only checking out the branch failed.
 - Uncommitted changes always stay. With unpushed commits, Git refuses to pull while tracked files have some. Without unpushed commits, it refuses only when the pull changes the same files, which the app names the same way. A deleted file counts as changed. `git pull` brings it back without a word.
 - A pull never replaces a file that Git does not track here, even when Git ignores it, because it can hold local settings. The app names the files that are in the way. `git pull` replaces ignored files without a word.
 - Pull is unavailable while the project has [unfinished commits](t3-threads.md#finished-work), because a rebase replaces the commits an agent still works with. If an agent committed or switched to another branch after the project was listed, nothing is pulled.
@@ -100,6 +100,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - When a push hook runs its checks in parallel, only the one that started last is shown as running.
 - When an agent amends a commit while a pre-push hook is running, the listed commit is still pushed. Checking again after the hook is not possible, because Git itself continues with the push.
 - A message that a push was refused or a check failed can stay after its commits reached GitHub: when an agent amended them just before Push, or someone pushed them from a terminal while the check was running. It goes away when it is dismissed or at the next push.
+- When an agent amends a commit after the user pushed it from In progress, the project has both versions. Pull is unavailable until the thread is finished, and then reports a conflict if both versions change the same lines.
 - When commits were removed from a branch on GitHub, the copies on this Mac count as unpushed. Pushing or pulling adds them back. When they were removed since the last check, Push adds them back without listing them. When they were changed there instead, a pull can report a conflict between the old and the new version. `git pull --rebase` leaves the old versions out.
 - Git ignores spaces when it looks for the same change in two commits. Pull therefore leaves out an unpushed commit when one on GitHub differs from it only in spaces, and such a commit is hidden under Other branches. Telling them apart would make pulls report conflicts for commits that are on GitHub already.
 - A clone whose `origin` has a separate address for pushing is pushed there. None of the organization's clones has one.
@@ -112,6 +113,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
   - a commit on GitHub adds a file inside a folder that is an ignored clone of its own here
   - the names differ only in the case of a letter with an accent
   - Git needs the name for a conflict, such as `name~HEAD`
+- When a pull into a conflict is undone in a clone with a `post-checkout` hook that fails, the rebase stays unfinished without a message, although the branch is checked out again. None of the organization's clones has such a hook.
 - When someone stages or commits something, or edits a file with a conflict, while a pull is running into that conflict, the app undoes it together with the pull. That takes about a second, and only an agent without unpushed commits can be working there.
 - Finished commits below an unfinished merge cannot be pushed when they come from a side branch that is older than GitHub's branch. GitHub refuses the push, and the app offers no pull until the agent of the merge is done.
 - A pull is refused for no reason when an unpushed commit added a file, a later one stopped tracking it, and both reached GitHub as other commits. Moving the file away for the pull helps.

@@ -122,6 +122,11 @@ nonisolated struct Project: Equatable, Identifiable {
             : UnpushedWork(project: self, snapshot: snapshot, parts: parts)
     }
 
+    /// The newest commit that can be pushed and is not one of `known`.
+    func newestPushableCommit(besides known: [Commit]) -> Commit? {
+        self.snapshot?.waiting.first { !known.contains($0) && self.pushableWork(from: $0) != nil }
+    }
+
     /// `select` gets the parts, newest first, and the index of the first one that is finished with everything below it.
     private func work(select: ([UnpushedWork.Part], Int) -> ArraySlice<UnpushedWork.Part>) -> UnpushedWork? {
         guard let snapshot: ProjectSnapshot = self.snapshot, !self.isReadingThreads else {

@@ -36,8 +36,9 @@ The app shows which T3 Code thread made each unpushed commit, and lists only fin
 - When agents of two threads ran Git in the same project at the same moment and neither printed the commit, both threads are shown and both have to finish. That is about 3 in 1,000 commits.
 - When a repository is cloned twice, a thread that made a commit in one clone is sometimes not found in the other one, because neither its project nor its command names that clone.
 - When a thread rebases commits of another thread, they count as its own, even while the other one still works. The time a commit was first made is a weaker hint, because the commit had another SHA then, so using both would often hold back finished work.
+- When a waiting thread's own agents made the commits and still work on them, Push is offered, because T3 Code only tells the state of the thread at the top. That is about 2 in 1,000 commits.
 - After the app was hidden, the threads of library branches and other branches can take another minute to catch up.
-- A status can be a minute old. A thread that continued in that minute can still be listed as finished.
+- A status can be a minute old. A thread that continued in that minute can still be listed as finished, or have a Push button in progress.
 - T3 Code never lists side chats and the steps of its workflows. When one of them makes a commit, the threads of its project cannot be read until it is archived or deleted. When that commit is on a library branch or another branch, the threads of all branches in the same list are missing.
 - Threads are not read while the window is hidden. When an agent finishes then and T3 Code is closed before the app is active again, its commits stay in progress until T3 Code opens.
 - After launch, finding the threads can take about 15 seconds on a busy Mac.
