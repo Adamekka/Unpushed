@@ -49,7 +49,7 @@ struct ProjectList: View {
             SettledSection(search: self.search)
         }
         // Not in the section, because the list removes rows that are scrolled away, and their tasks end with them.
-        .task(id: self.areOtherBranchesExpanded ? otherCommits.map(\.id) : []) {
+        .task(id: self.areOtherBranchesExpanded ? otherCommits : []) {
             if self.areOtherBranchesExpanded {
                 await self.store.keepReadingThreads(ofBranchesWith: otherCommits) { self.otherBranchThreads = $0 }
             }

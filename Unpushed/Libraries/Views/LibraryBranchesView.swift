@@ -33,7 +33,7 @@ struct LibraryBranchesView: View {
         .background(.background)
         .navigationTitle("Library branches")
         .commitLinkDestination()
-        .task(id: commits.map(\.id)) {
+        .task(id: commits) {
             await self.store.keepReadingThreads(ofBranchesWith: commits) { self.threads = $0 }
         }
     }
