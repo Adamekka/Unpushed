@@ -1,6 +1,6 @@
 # T3 threads
 
-The app shows which T3 Code thread made each unpushed commit, and offers only finished work for pushing.
+The app shows which T3 Code thread made each unpushed commit, and lists only finished work as waiting for the user.
 
 ## Finished work
 

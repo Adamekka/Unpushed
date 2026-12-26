@@ -516,6 +516,44 @@ struct ProjectStoreTests {
     }
 
     @Test
+    func `pushes unfinished work whose agents do not work right now`() async throws {
+        let test: TestRepository = try await .init(name: "PlantCare")
+        for subject in ["finished", "waiting", "on top", "running"] {
+            try await test.commit(subject)
+        }
+        var status: T3Thread.Status = .running
+        let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
+            .init(uniqueKeysWithValues: commits.map { commit in
+                let thread: T3Thread = switch commit.subject {
+                    case "finished":
+                        .init(testing: "Finished", .completed, isSettled: false)
+
+                    case "running":
+                        .init(testing: "Running", .running, isSettled: false)
+
+                    default:
+                        .init(testing: "Waiting", status, isSettled: false)
+                }
+                return (commit.id, [thread])
+            })
+        }
+        await store.start()
+        #expect(store.waiting.map { $0.commits.map(\.subject) } == [["finished"]])
+        let commits: [Commit] = try #require(store.projects[0].snapshot).waiting
+        #expect(commits.map { store.projects[0].pushableWork(from: $0)?.commits.count } == [nil, nil, nil, 1])
+
+        status = .waiting
+        await store.refreshAfterActivation()
+        #expect(commits.map { store.projects[0].pushableWork(from: $0)?.commits.count } == [nil, 3, 2, 1])
+        #expect(store.waiting.map { $0.commits.map(\.subject) } == [["finished"]])
+
+        try store.push(#require(store.projects[0].pushableWork(from: commits[1])))
+        try await self.wait { store.projects[0].activity == .idle }
+        #expect(try await test.subjectOnGitHub(of: "main") == "on top")
+        #expect(store.projects[0].snapshot?.waiting.map(\.subject) == ["running"])
+    }
+
+    @Test
     func `offers each thread once`() async throws {
         let test: TestRepository = try await .init(name: "PlantCare")
         for subject in ["first", "second", "third"] {

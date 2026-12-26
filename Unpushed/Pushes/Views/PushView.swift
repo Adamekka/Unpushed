@@ -106,18 +106,21 @@ struct PushView: View {
                     // A release needs its confirmation again.
                     if
                         case let .branch(name) = self.run.destination,
-                        let work: UnpushedWork = project.finishedWork,
-                        case let .ready(branch) = work.snapshot.pushState,
+                        let snapshot: ProjectSnapshot = project.snapshot,
+                        case let .ready(branch) = snapshot.pushState,
                         // Someone can check out another branch while this page is open.
                         branch.name == name
                     {
-                        if let new: Commit = work.commits.first(where: { !self.run.commits.contains($0) }) {
+                        if
+                            let new: Commit = snapshot.waiting.first(where: { !self.run.unpushed.contains($0) }),
+                            project.pushableWork(from: new) != nil
+                        {
                             // Usually an agent fixed what failed, and the user has not read that yet.
                             Button("Show New Commit") {
                                 self.store.selection = .commit(new, project: project.id, section: .waiting)
                             }
                             .buttonStyle(.borderedProminent)
-                        } else {
+                        } else if let work: UnpushedWork = project.pushableWork(from: self.run.commits[0]) {
                             Button("Push \(work.commits.count) Again") { self.store.push(work) }
                                 .buttonStyle(.borderedProminent)
                         }

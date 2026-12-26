@@ -771,6 +771,7 @@ final class ProjectStore {
                 PushRun(
                     projectID: project.id,
                     commits: work.commits,
+                    unpushed: work.snapshot.waiting,
                     destination: .branch(branch.name),
                     threads: work.threads,
                 )
@@ -779,6 +780,7 @@ final class ProjectStore {
                 PushRun(
                     projectID: project.id,
                     commits: environments.unreleased,
+                    unpushed: environments.unreleased,
                     destination: .prod,
                     threads: [],
                 )

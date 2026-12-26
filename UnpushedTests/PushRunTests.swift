@@ -134,6 +134,7 @@ struct PushRunTests {
         let run: PushRun = .init(
             projectID: URL(filePath: "/Demo"),
             commits: [],
+            unpushed: [],
             destination: .branch("main"),
             threads: [],
         )

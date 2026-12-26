@@ -60,6 +60,8 @@ final class PushRun {
 
     let projectID: Project.ID
     let commits: [Commit]
+    /// Everything that was unpushed when it started. The user could read all of that.
+    let unpushed: [Commit]
     let destination: Destination
     /// The threads that made the commits. Empty for a release.
     let threads: [T3Thread]
@@ -72,9 +74,10 @@ final class PushRun {
     /// The part of the last line that has not ended yet.
     @ObservationIgnored private var unfinishedLine: Data = .init()
 
-    init(projectID: Project.ID, commits: [Commit], destination: Destination, threads: [T3Thread]) {
+    init(projectID: Project.ID, commits: [Commit], unpushed: [Commit], destination: Destination, threads: [T3Thread]) {
         self.projectID = projectID
         self.commits = commits
+        self.unpushed = unpushed
         self.destination = destination
         self.threads = threads
         self.uploadStartedAt = .now

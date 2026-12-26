@@ -21,12 +21,13 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 
 ## In progress
 
-- The unpushed commits that are not finished yet, with the status of their threads. The list starts collapsed and cannot be pushed.
+- The unpushed commits that are not finished yet, with the status of their threads. The list starts collapsed.
+- A group can be pushed while no agent is running on it or on anything below it, for example because the agents wait for a review. This also pushes everything below it, and the button counts all of that. The user decides, because the agents may still change these commits.
 - An open group stays open while its agent adds or rewrites commits.
 
 ## Pushing
 
-- Push sends exactly the commits that were listed as waiting, and its button says how many. Work in progress on top of them stays unpushed. When a merge is among the commits, some of them can also stay for the next push, because they are not below the newest one. Commits an agent adds in the meantime stay unpushed. If an agent amended or removed the listed ones, nothing is pushed.
+- Push sends exactly the listed commits, and its button says how many. Work in progress on top of them stays unpushed. When a merge is among the commits, some of them can also stay for the next push, because they are not below the newest one. Commits an agent adds in the meantime stay unpushed. If an agent amended or removed the listed ones, nothing is pushed.
 - Push always updates the branch of the same name on GitHub. Git records the branch a new one was created from as its upstream, for example prod for a hotfix, and pushing there would skip the confirmation of a release. The first push replaces that upstream.
 - Prod cannot be pushed. It only changes through a [release](staging-and-prod.md#releasing).
 - When GitHub has commits the branch lacks, [Pull](#pulling) takes the place of Push. Push is unavailable without a checked-out branch.
@@ -44,7 +45,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - A check that lefthook skipped is shown as skipped, never as passed.
 - After a failure, the lines that say what went wrong are repeated above the full output, because they are hard to find among thousands of others. Lines that only repeat an error or say that there was one are left out.
 - The output follows the newest line until the user scrolls away from it. Find searches it.
-- Push Again is offered only while the branch of the failed push is still checked out and has finished commits. When there are commits that were not part of that push, usually because an agent fixed what failed, the page offers to show the newest of them instead, because the user has not read it yet.
+- Push Again sends the commits of the failed push again. It is offered only while their branch is still checked out and no agent is running on them. When there are commits that did not exist at the time of that push, usually because an agent fixed what failed, the page offers to show the newest of them instead, because the user has not read it yet.
 - The project's row in the list shows the running check and its newest line. It opens the page. After a failure the row shows the reason, and Show All opens the page. The row stays under Waiting when the thread continues in the meantime, for example to fix a failed check, but without its commits.
 - When a push fails while another app is active, the Dock icon bounces once.
 - The checks are listed only for repositories with a `lefthook.yml` whose hooks are installed. Other hooks run too, but only their output is shown.

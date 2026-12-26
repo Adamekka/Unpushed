@@ -64,6 +64,21 @@ nonisolated struct T3Thread: Hashable, Identifiable {
         }
     }
 
+    /// Whether its agent can change commits right now. One that waits for something, asks or was stopped can do so
+    /// later.
+    var isWorking: Bool {
+        switch self.status {
+            case .cancelled, .completed, .failed, .idle, .interrupted, .rolledBack, .waiting:
+                false
+
+            case .preparing, .queued, .running, .starting:
+                !self.isWaitingForInput
+
+            case .unknown:
+                !self.isSettled
+        }
+    }
+
     var statusText: String {
         if self.isWaitingForInput {
             return "Has a question"

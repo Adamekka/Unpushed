@@ -107,15 +107,38 @@ nonisolated struct Project: Equatable, Identifiable {
         [self.workInProgress, self.finishedWork].compactMap(\.self).flatMap(\.threads).uniqued
     }
 
+    /// What pushing `commit` sends, which is also everything below it. `nil` while an agent is working on any of that.
+    func pushableWork(from commit: Commit) -> UnpushedWork? {
+        guard
+            let snapshot: ProjectSnapshot = self.snapshot, !self.isReadingThreads,
+            let index: Int = snapshot.waiting.firstIndex(of: commit) else
+        {
+            return nil
+        }
+
+        let parts: [UnpushedWork.Part] = self.parts(of: snapshot.waiting[index...])
+        return parts.flatMap(\.threads).contains(where: \.isWorking)
+            ? nil
+            : UnpushedWork(project: self, snapshot: snapshot, parts: parts)
+    }
+
     /// `select` gets the parts, newest first, and the index of the first one that is finished with everything below it.
     private func work(select: ([UnpushedWork.Part], Int) -> ArraySlice<UnpushedWork.Part>) -> UnpushedWork? {
         guard let snapshot: ProjectSnapshot = self.snapshot, !self.isReadingThreads else {
             return nil
         }
 
+        let parts: [UnpushedWork.Part] = self.parts(of: snapshot.waiting[...])
+        // Pushing a commit also pushes everything below it.
+        let lastUnfinished: Int? = parts.lastIndex { !$0.threads.allSatisfy(\.isFinished) }
+        let selected: ArraySlice<UnpushedWork.Part> = select(parts, lastUnfinished.map { $0 + 1 } ?? 0)
+        return selected.isEmpty ? nil : UnpushedWork(project: self, snapshot: snapshot, parts: Array(selected))
+    }
+
+    private func parts(of commits: ArraySlice<Commit>) -> [UnpushedWork.Part] {
         let threads: [Commit.ID: [T3Thread]] = self.threads.byCommit
         var groups: [(threads: [T3Thread], commits: [Commit])] = []
-        for commit in snapshot.waiting {
+        for commit in commits {
             let makers: [T3Thread] = threads[commit.id] ?? []
             if groups.last?.threads == makers {
                 groups[groups.count - 1].commits.append(commit)
@@ -123,11 +146,6 @@ nonisolated struct Project: Equatable, Identifiable {
                 groups.append((makers, [commit]))
             }
         }
-        let parts: [UnpushedWork.Part] = groups.map(UnpushedWork.Part.init)
-
-        // Pushing a commit also pushes everything below it.
-        let lastUnfinished: Int? = parts.lastIndex { !$0.threads.allSatisfy(\.isFinished) }
-        let selected: ArraySlice<UnpushedWork.Part> = select(parts, lastUnfinished.map { $0 + 1 } ?? 0)
-        return selected.isEmpty ? nil : UnpushedWork(project: self, snapshot: snapshot, parts: Array(selected))
+        return groups.map(UnpushedWork.Part.init)
     }
 }

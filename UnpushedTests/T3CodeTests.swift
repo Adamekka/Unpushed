@@ -47,17 +47,26 @@ struct T3CodeTests {
     }
 
     @Test(arguments: [
-        (T3Thread.Status.completed, false, true),
-        (.failed, false, false),
-        (.failed, true, true),
-        (.interrupted, false, false),
-        (.running, false, false),
+        (T3Thread.Status.completed, false, isFinished: true, isWorking: false),
+        (.failed, false, false, false),
+        (.failed, true, true, false),
+        (.interrupted, false, false, false),
+        (.running, false, false, true),
         // The user settled it and then sent another message.
-        (.running, true, false),
-        (.waiting, false, false),
+        (.running, true, false, true),
+        (.unknown, false, false, true),
+        (.unknown, true, true, false),
+        (.waiting, false, false, false),
     ])
-    func `knows when a thread is finished`(status: T3Thread.Status, isSettled: Bool, isFinished: Bool) {
-        #expect(T3Thread(testing: "Thread", status, isSettled: isSettled).isFinished == isFinished)
+    func `knows when a thread is finished and when its agent works`(
+        status: T3Thread.Status,
+        isSettled: Bool,
+        isFinished: Bool,
+        isWorking: Bool,
+    ) {
+        let thread: T3Thread = .init(testing: "Thread", status, isSettled: isSettled)
+        #expect(thread.isFinished == isFinished)
+        #expect(thread.isWorking == isWorking)
     }
 
     @Test
