@@ -50,9 +50,19 @@ nonisolated struct T3Thread: Hashable, Identifiable {
     /// Whether the agent asked a question or for an approval.
     let isWaitingForInput: Bool
 
+    /// The user's thread that hands out work to other threads. It goes on for days, so waiting for it would hold back
+    /// its own commits and all finished work on top of them.
+    private var isOrchestrator: Bool {
+        self.title.localizedCaseInsensitiveContains("orchestrator")
+    }
+
     /// Settling a thread also finishes one that failed or was stopped.
     var isFinished: Bool {
-        switch self.status {
+        guard !self.isOrchestrator else {
+            return true
+        }
+
+        return switch self.status {
             case .cancelled, .failed, .idle, .interrupted, .rolledBack, .unknown:
                 self.isSettled
 
@@ -66,7 +76,11 @@ nonisolated struct T3Thread: Hashable, Identifiable {
 
     /// Whether its agent can change commits right now. One that waits for something or was stopped can do so later.
     var isWorking: Bool {
-        switch self.status {
+        guard !self.isOrchestrator else {
+            return false
+        }
+
+        return switch self.status {
             case .cancelled, .completed, .failed, .idle, .interrupted, .rolledBack, .waiting:
                 false
 

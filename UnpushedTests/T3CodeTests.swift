@@ -69,6 +69,15 @@ struct T3CodeTests {
         #expect(thread.isWorking == isWorking)
     }
 
+    @Test(arguments: [T3Thread.Status.running, .waiting, .failed, .unknown])
+    func `does not wait for the orchestrator`(status: T3Thread.Status) {
+        for title in ["ORCHESTRATOR", "The orchestrator of today"] {
+            let thread: T3Thread = .init(testing: title, status, isSettled: false)
+            #expect(thread.isFinished)
+            #expect(!thread.isWorking)
+        }
+    }
+
     @Test
     func `counts an agent with an open question as working while it runs`() {
         for (status, isWorking) in [(T3Thread.Status.running, true), (.completed, false), (.waiting, false)] {
