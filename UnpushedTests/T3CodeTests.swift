@@ -166,7 +166,7 @@ struct T3CodeTests {
             // T3 Code recorded the command a little late.
             commit("6666666aaa", authored: 800, committed: 800),
             commit("own thread", authored: 211, committed: 211),
-            commit("named", authored: 221, committed: 221),
+            commit("own thread or named", authored: 221, committed: 221),
             commit("own thread and named", authored: 231, committed: 231),
             commit("either", authored: 241, committed: 241),
             commit("elsewhere", authored: 251, committed: 251),
@@ -180,7 +180,7 @@ struct T3CodeTests {
             "5555555aaa": ["A"],
             "6666666aaa": ["B"],
             "own thread": ["A"],
-            "named": ["B"],
+            "own thread or named": ["A", "B"],
             "own thread and named": ["A"],
             "either": ["B", "C"],
             "elsewhere": [],

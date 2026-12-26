@@ -34,6 +34,7 @@ The app shows which T3 Code thread made each unpushed commit, and lists only fin
 
 - About 2 in 100 commits of agents are not matched, mostly because Git printed nothing and nothing says in which project the agent worked. They are listed as waiting without a thread, even while their agent works.
 - When agents of two threads ran Git in the same project at the same moment and neither printed the commit, both threads are shown and both have to finish. That is about 3 in 1,000 commits.
+- When a repository is cloned twice, a thread that made a commit in one clone is sometimes not found in the other one, because neither its project nor its command names that clone.
 - When a thread rebases commits of another thread, they count as its own, even while the other one still works. The time a commit was first made is a weaker hint, because the commit had another SHA then, so using both would often hold back finished work.
 - After the app was hidden, the threads of library branches and other branches can take another minute to catch up.
 - A status can be a minute old. A thread that continued in that minute can still be listed as finished.

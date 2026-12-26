@@ -118,7 +118,8 @@ nonisolated struct T3Database {
                 )
                 .contains(commit.repository)
             }
-            return [naming.intersection(own), naming, own].first { !$0.isEmpty } ?? []
+            let both: Set<T3Thread.ID> = naming.intersection(own)
+            return both.isEmpty ? naming.union(own) : both
         }
 
         func finding(for commit: Commit, at date: Date) throws -> Finding {
