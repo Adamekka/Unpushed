@@ -4,7 +4,7 @@ The app shows which T3 Code thread made each unpushed commit, and lists only fin
 
 ## Finished work
 
-- A commit is finished when its thread is done or settled in T3 Code. A thread that is running, waits for something, asks a question, failed or was stopped is not finished. Settling a failed or stopped thread finishes it.
+- A commit is finished when its thread is done or settled in T3 Code. A thread that is running, waits for something, asks a question, failed or was stopped is not finished. Settling a failed or stopped thread finishes it. A running thread with a question counts as running, because its agent can go on until the user answers, and T3 Code's command does not tell whether it does.
 - When an agent hands work to agents of their own threads, only the thread at the top counts, because T3 Code does not list the others.
 - A commit no agent made is finished. It is listed without a thread. So is a commit whose thread was archived or deleted.
 - Pushing a commit also pushes everything below it. A finished commit on top of an unfinished one is therefore not ready either.

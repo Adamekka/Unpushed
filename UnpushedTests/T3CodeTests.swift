@@ -70,6 +70,24 @@ struct T3CodeTests {
     }
 
     @Test
+    func `counts an agent with an open question as working while it runs`() {
+        for (status, isWorking) in [(T3Thread.Status.running, true), (.completed, false), (.waiting, false)] {
+            let silent: T3Thread = .init(testing: "Thread", status, isSettled: false)
+            let thread: T3Thread = .init(
+                id: silent.id,
+                project: silent.project,
+                title: silent.title,
+                link: silent.link,
+                status: status,
+                isSettled: false,
+                isWaitingForInput: true,
+            )
+            #expect(thread.isWorking == isWorking)
+            #expect(!thread.isFinished)
+        }
+    }
+
+    @Test
     func `finds the threads that made commits`() async throws {
         let parent: TestDirectory = try .init()
         let file: URL = parent.url.appending(path: "state.sqlite")

@@ -113,6 +113,7 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
   - a commit on GitHub adds a file inside a folder that is an ignored clone of its own here
   - the names differ only in the case of a letter with an accent
   - Git needs the name for a conflict, such as `name~HEAD`
+- Checking for a release removes the message about a failed push, a failed pull or an unfinished rebase in that project, because a project shows only the result of its last action. The commits and the rebase stay.
 - When a clone is set up to copy the tags of GitHub exactly, checking GitHub deletes tags that were never pushed. None of the organization's clones is set up that way.
 - A pull brings a deleted file back when a commit on GitHub only changed upper and lower case in its name.
 - When a pull into a conflict is undone in a clone with a `post-checkout` hook that fails, the rebase stays unfinished without a message, although the branch is checked out again. None of the organization's clones has such a hook.
