@@ -16,7 +16,9 @@ nonisolated enum T3Code {
     struct NotRunning: Error {}
 
     /// The makers of commits that will not change anymore. Finding them can take T3 Code's database seconds.
-    private static let knownMakers: Mutex<[Commit.ID: Set<T3Thread.ID>]> = .init([:])
+    ///
+    /// The SHA alone is not enough. The same commit can be in two clones, and the makers depend on the clone.
+    private static let knownMakers: Mutex<[Commit: Set<T3Thread.ID>]> = .init([:])
 
     static func open(_ directory: URL, environment: [String: String]) async throws {
         // T3 Code itself gives up after 17 seconds.
@@ -53,24 +55,23 @@ nonisolated enum T3Code {
         thatMade commits: [Commit],
         environment: [String: String],
     )
-        async throws -> [Commit.ID: [T3Thread]]
+        async throws -> [Commit: [T3Thread]]
     {
-        let ids: Set<Commit.ID> = .init(commits.map(\.id))
-        var makers: [Commit.ID: Set<T3Thread.ID>] = self.knownMakers.withLock { known in
-            known.filter { ids.contains($0.key) }
+        var makers: [Commit: Set<T3Thread.ID>] = self.knownMakers.withLock { known in
+            commits.reduce(into: [:]) { $0[$1] = known[$1] }
         }
         let database: T3Database = try .current()
-        let findings: [Commit.ID: T3Database.Finding] = try await database
-            .makers(of: commits.filter { makers[$0.id] == nil })
+        let findings: [Commit: T3Database.Finding] = try await database
+            .makers(of: commits.filter { makers[$0] == nil })
         for commit in commits {
-            guard let finding: T3Database.Finding = findings[commit.id] else {
+            guard let finding: T3Database.Finding = findings[commit] else {
                 continue
             }
 
-            makers[commit.id] = finding.makers
+            makers[commit] = finding.makers
             // The command that made a new commit can still be running, and then its output is missing.
             if finding.isCertain || commit.date.timeIntervalSinceNow < -3600 {
-                self.knownMakers.withLock { $0[commit.id] = finding.makers }
+                self.knownMakers.withLock { $0[commit] = finding.makers }
             }
         }
         let threads: [T3Thread.ID: T3Thread] = try await self.threads(

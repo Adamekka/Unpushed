@@ -144,17 +144,24 @@ struct T3CodeTests {
             timeLimit: .seconds(10),
         )
 
-        func commit(_ id: String, authored: TimeInterval, committed: TimeInterval) -> Commit {
+        func commit(
+            _ id: String,
+            in repository: String = "/Coding/App",
+            authored: TimeInterval,
+            committed: TimeInterval,
+        )
+            -> Commit
+        {
             .init(
                 id: id,
-                repository: URL(filePath: "/Coding/App", directoryHint: .isDirectory),
+                repository: URL(filePath: repository, directoryHint: .isDirectory),
                 author: "Test",
                 authorDate: start + authored,
                 date: start + committed,
                 subject: id,
             )
         }
-        let findings: [Commit.ID: T3Database.Finding] = try await T3Database(file: file).makers(of: [
+        let findings: [Commit: T3Database.Finding] = try await T3Database(file: file).makers(of: [
             commit("1111111aaa", authored: 10, committed: 10),
             commit("2222222aaa", authored: 101, committed: 101),
             // It is on two branches of a library.
@@ -166,12 +173,22 @@ struct T3CodeTests {
             // T3 Code recorded the command a little late.
             commit("6666666aaa", authored: 800, committed: 800),
             commit("own thread", authored: 211, committed: 211),
+            // Two clones can have the same commit, and only one of them is what a command names.
+            commit("own thread or named", in: "/Coding/Other", authored: 221, committed: 221),
             commit("own thread or named", authored: 221, committed: 221),
             commit("own thread and named", authored: 231, committed: 231),
             commit("either", authored: 241, committed: 241),
             commit("elsewhere", authored: 251, committed: 251),
         ])
-        #expect(findings.mapValues(\.makers) == [
+        func makers(in repository: String) -> [Commit.ID: Set<T3Thread.ID>] {
+            .init(
+                uniqueKeysWithValues: findings
+                    .filter { $0.key.repository == URL(filePath: repository, directoryHint: .isDirectory) }
+                    .map { ($0.key.id, $0.value.makers) },
+            )
+        }
+        #expect(makers(in: "/Coding/Other") == ["own thread or named": ["B"]])
+        #expect(makers(in: "/Coding/App") == [
             "1111111aaa": ["A"],
             "2222222aaa": ["B"],
             "3333333aaa": ["B"],
@@ -185,7 +202,7 @@ struct T3CodeTests {
             "either": ["B", "C"],
             "elsewhere": [],
         ])
-        #expect(Set(findings.filter(\.value.isCertain).map(\.key)) == ["1111111aaa", "5555555aaa", "6666666aaa"])
+        #expect(Set(findings.filter(\.value.isCertain).map(\.key.id)) == ["1111111aaa", "5555555aaa", "6666666aaa"])
     }
 
     @Test

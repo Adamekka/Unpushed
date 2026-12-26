@@ -198,7 +198,7 @@ struct ProjectStoreTests {
         try await test.commit("unfinished")
         let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
             let thread: T3Thread = .init(testing: "Thread", .running, isSettled: false)
-            return .init(uniqueKeysWithValues: commits.map { ($0.id, [thread]) })
+            return .init(uniqueKeysWithValues: commits.map { ($0, [thread]) })
         }
         await store.start()
 
@@ -497,7 +497,7 @@ struct ProjectStoreTests {
                     isSecond ? .failed : .completed,
                     isSettled: isSecond && isSecondSettled,
                 )
-                return (commit.id, [thread])
+                return (commit, [thread])
             })
         }
         func titles(_ work: [UnpushedWork]) -> [[String]] {
@@ -540,7 +540,7 @@ struct ProjectStoreTests {
                     default:
                         .init(testing: "Waiting", status, isSettled: false)
                 }
-                return (commit.id, [thread])
+                return (commit, [thread])
             })
         }
         await store.start()
@@ -571,7 +571,7 @@ struct ProjectStoreTests {
         let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
             .init(uniqueKeysWithValues: commits.map { commit in
                 let title: String = commit.subject == "second" ? "Between" : "Around"
-                return (commit.id, [.init(testing: title, .completed, isSettled: false)])
+                return (commit, [.init(testing: title, .completed, isSettled: false)])
             })
         }
         await store.start()
@@ -599,7 +599,7 @@ struct ProjectStoreTests {
             if let failure {
                 throw failure
             }
-            return ["first": [thread], "second": [thread]]
+            return [commits[0]: [thread], commits[1]: [thread]]
         }
 
         func read() async -> Project.Threads {
@@ -650,7 +650,7 @@ struct ProjectStoreTests {
         var status: T3Thread.Status = .completed
         let store: ProjectStore = .init(testing: test.parent.url) { TestRepository.environment } threads: { commits in
             let thread: T3Thread = .init(testing: "Thread", status, isSettled: false)
-            return .init(uniqueKeysWithValues: commits.map { ($0.id, [thread]) })
+            return .init(uniqueKeysWithValues: commits.map { ($0, [thread]) })
         }
         await store.start()
         #expect(store.unlistedActions.isEmpty)
@@ -718,7 +718,7 @@ struct ProjectStoreTests {
                 throw failure
             }
             let thread: T3Thread = .init(testing: "Thread", status, isSettled: false)
-            return .init(uniqueKeysWithValues: commits.map { ($0.id, [thread]) })
+            return .init(uniqueKeysWithValues: commits.map { ($0, [thread]) })
         }
         await store.start()
         #expect(store.threadsProblem == nil)

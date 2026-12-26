@@ -24,11 +24,11 @@ nonisolated struct Project: Equatable, Identifiable {
 
     enum Threads: Equatable {
         /// The threads that made each commit. A commit no agent made has none.
-        case known([Commit.ID: [T3Thread]])
+        case known([Commit: [T3Thread]])
         case reading
         /// `lastKnown` has the threads from before T3 Code was closed. It is empty when reading failed for another
         /// reason, because then the threads can have finished since.
-        case unknown(Problem, lastKnown: [Commit.ID: [T3Thread]])
+        case unknown(Problem, lastKnown: [Commit: [T3Thread]])
 
         var problem: Problem? {
             switch self {
@@ -41,7 +41,7 @@ nonisolated struct Project: Equatable, Identifiable {
         }
 
         /// The threads that made each commit, as far as they are known.
-        var byCommit: [Commit.ID: [T3Thread]] {
+        var byCommit: [Commit: [T3Thread]] {
             switch self {
                 case let .known(threads), let .unknown(_, threads):
                     threads
@@ -53,7 +53,7 @@ nonisolated struct Project: Equatable, Identifiable {
 
         /// The threads that made `commits`, in the order of the commits. Empty when they are not known.
         func makers(of commits: [Commit]) -> [T3Thread] {
-            commits.flatMap { self.byCommit[$0.id] ?? [] }.uniqued
+            commits.flatMap { self.byCommit[$0] ?? [] }.uniqued
         }
     }
 
@@ -141,10 +141,10 @@ nonisolated struct Project: Equatable, Identifiable {
     }
 
     private func parts(of commits: ArraySlice<Commit>) -> [UnpushedWork.Part] {
-        let threads: [Commit.ID: [T3Thread]] = self.threads.byCommit
+        let threads: [Commit: [T3Thread]] = self.threads.byCommit
         var groups: [(threads: [T3Thread], commits: [Commit])] = []
         for commit in commits {
-            let makers: [T3Thread] = threads[commit.id] ?? []
+            let makers: [T3Thread] = threads[commit] ?? []
             if groups.last?.threads == makers {
                 groups[groups.count - 1].commits.append(commit)
             } else {

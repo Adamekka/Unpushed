@@ -42,12 +42,12 @@ final class ProjectStore {
     @ObservationIgnored private let codeDirectory: URL
     @ObservationIgnored private let readLoginEnvironment: () async throws -> [String: String]
     @ObservationIgnored private let readThreads: ([Commit], [String: String]) async throws
-        -> [Commit.ID: [T3Thread]]
+        -> [Commit: [T3Thread]]
     @ObservationIgnored private let logger: Logger = .init(subsystem: "com.adamekka.Unpushed", category: "projects")
     @ObservationIgnored private var loginEnvironment: [String: String] = [:]
     /// What T3 Code last said about each commit since the app started. It stays when a project has nothing unpushed for
     /// a while or T3 Code does not answer once.
-    @ObservationIgnored private var lastKnownThreads: [Commit.ID: [T3Thread]] = [:]
+    @ObservationIgnored private var lastKnownThreads: [Commit: [T3Thread]] = [:]
     @ObservationIgnored private var unrelatedClones: Set<URL> = []
     @ObservationIgnored private var watcher: RepositoryWatcher? = nil
     @ObservationIgnored private var refreshes: [Project.ID: Task<Void, Never>] = [:]
@@ -142,7 +142,7 @@ final class ProjectStore {
         }
 
         let isUnfinishedWorkListed: Bool = unread.contains { project in
-            project.finishedWork?.commits.contains { project.threads.byCommit[$0.id] == nil } == true
+            project.finishedWork?.commits.contains { project.threads.byCommit[$0] == nil } == true
         }
         return Problem(
             title: isUnfinishedWorkListed
@@ -542,17 +542,16 @@ final class ProjectStore {
     /// Throws only when cancelled.
     private func threads(thatMade commits: [Commit]) async throws -> Project.Threads {
         do {
-            let threads: [Commit.ID: [T3Thread]] = try await self.readThreads(commits, self.loginEnvironment)
+            let threads: [Commit: [T3Thread]] = try await self.readThreads(commits, self.loginEnvironment)
             self.lastKnownThreads.merge(threads) { _, new in new }
             return .known(threads)
         } catch let error as CancellationError {
             throw error
         } catch let error as T3Code.NotRunning {
             // Without T3 Code no agent works, so nothing changes until it opens again.
-            let ids: Set<Commit.ID> = .init(commits.map(\.id))
             return .unknown(
                 Problem(title: "T3 Code is closed", error: error),
-                lastKnown: self.lastKnownThreads.filter { ids.contains($0.key) },
+                lastKnown: commits.reduce(into: [:]) { $0[$1] = self.lastKnownThreads[$1] },
             )
         } catch {
             self.logger.error("Reading threads failed: \(String(describing: error), privacy: .public)")
@@ -712,7 +711,7 @@ final class ProjectStore {
 
     /// Finds the threads of a commit that is not in the lists of unpushed work.
     func threads(thatMade commit: Commit) async throws -> [T3Thread] {
-        try await self.readThreads([commit], self.loginEnvironment)[commit.id] ?? []
+        try await self.readThreads([commit], self.loginEnvironment)[commit] ?? []
     }
 
     /// Opens an empty thread in the project.
@@ -984,7 +983,7 @@ final class ProjectStore {
         init(
             testing codeDirectory: URL,
             loginEnvironment: @escaping () async throws -> [String: String],
-            threads: @escaping ([Commit]) async throws -> [Commit.ID: [T3Thread]],
+            threads: @escaping ([Commit]) async throws -> [Commit: [T3Thread]],
         ) {
             self.codeDirectory = codeDirectory
             self.readLoginEnvironment = loginEnvironment
