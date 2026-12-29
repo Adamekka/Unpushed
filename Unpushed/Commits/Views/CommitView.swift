@@ -26,14 +26,11 @@ struct CommitView: View {
     @State private var threads: Threads = .loading
     /// Whether the commit was unpushed when it was opened.
     @State private var wasWaiting: Bool = false
-    @State private var scroll: SidewaysScroll = .init()
     @AppStorage("wrapsLines") private var wrapsLines: Bool = true
 
     var body: some View {
-        // Changing the directions while the view is open would put it under the sidebar. When lines wrap, there is
-        // nothing to scroll to at the side.
-        ScrollView([.horizontal, .vertical]) {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+        DiffView(files: self.details?.files ?? [], colors: self.details?.colors ?? [:], wrapsLines: self.wrapsLines) {
+            VStack(alignment: .leading, spacing: 0) {
                 self.header
                     .padding()
                 switch self.content {
@@ -41,15 +38,8 @@ struct CommitView: View {
                         ProblemView(problem: problem)
                             .padding()
 
-                    case let .loaded(details):
-                        ForEach(details.files) { file in
-                            FileDiffView(
-                                file: file,
-                                colors: details.colors[file.id],
-                                wrapsLines: self.wrapsLines,
-                                scroll: self.scroll,
-                            )
-                        }
+                    case .loaded:
+                        EmptyView()
 
                     case .loading:
                         ProgressView()
@@ -57,15 +47,12 @@ struct CommitView: View {
                             .padding()
                 }
             }
-            .modifier(PinnedSideways(wrapsLines: self.wrapsLines, scroll: self.scroll))
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            geometry.contentOffset.x + geometry.contentInsets.leading
-        } action: { _, offset in
-            self.scroll.offset = offset
+            // A view inside of AppKit starts without what is around it.
+            .environment(self.store)
         }
         .background(.background)
+        // The diff scrolls under the toolbar.
+        .ignoresSafeArea(edges: .top)
         .navigationTitle(self.projectID.lastPathComponent)
         .navigationSubtitle(self.commit.shortID)
         .toolbar {
@@ -88,6 +75,14 @@ struct CommitView: View {
         .task(id: self.listedThreads) { await self.loadThreads() }
     }
 
+    private var details: CommitDetails? {
+        if case let .loaded(details) = self.content {
+            details
+        } else {
+            nil
+        }
+    }
+
     private var project: Project? {
         self.store.projects.first { $0.id == self.projectID }
     }
@@ -103,7 +98,7 @@ struct CommitView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(self.commit.subject)
                 .font(.title3.weight(.semibold))
-            if case let .loaded(details) = self.content, !details.body.isEmpty {
+            if let details: CommitDetails = self.details, !details.body.isEmpty {
                 Text(details.body)
                     .foregroundStyle(.secondary)
             }
@@ -137,7 +132,7 @@ struct CommitView: View {
                 Text(self.commit.date, format: .dateTime.day().month().hour().minute())
                 Text(self.commit.shortID)
                     .monospaced()
-                if case let .loaded(details) = self.content {
+                if let details: CommitDetails = self.details {
                     Spacer()
                     Text("\(details.files.count.counting("file"))")
                     ChangeCounts(

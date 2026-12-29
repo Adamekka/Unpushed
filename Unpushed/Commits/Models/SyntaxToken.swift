@@ -6,7 +6,7 @@
 
 /// A part of a line that has one color.
 nonisolated struct SyntaxToken: Equatable {
-    enum Kind {
+    enum Kind: CaseIterable {
         case attribute
         case comment
         /// The name of a setting, such as in JSON.

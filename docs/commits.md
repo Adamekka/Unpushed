@@ -82,9 +82,12 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - A commit shows its message and changed files. A merge shows what it changed on the branch it was merged into. A file that became executable or stopped being so says that next to its name.
 - The file before the commit is on the left and the file after it on the right. Changed lines are next to the ones they replace. New and deleted files have only one side, so it gets the whole width.
 - Code has the colors of Xcode's default themes. The app knows the languages of the organization's repositories and shows all other files without colors.
-- Word Wrap in the toolbar decides whether long lines wrap, for all commits. It starts turned on and is remembered. Without it, every line is one row and both sides scroll sideways together. Lines with over 1,000 characters wrap anyway, because a text that wide cannot be drawn.
+- Word Wrap in the toolbar decides whether long lines wrap, for all commits. It starts turned on and is remembered. Without it, every line is one row and both sides scroll sideways together. Lines with over 1,000 characters wrap anyway, because the page would be too wide to scroll through.
 - Line endings are not shown. When a commit changes only them, both sides have the same text.
-- A diff scrolls smoothly, also while other programs use the whole CPU. Each line is therefore drawn as a picture. Its text can be selected once the pointer rests on it for a tenth of a second. VoiceOver reads each line with its number and whether it was added or removed.
+- A diff scrolls smoothly, also while other programs use the whole CPU. The whole diff is therefore one AppKit view that draws only what comes on screen. SwiftUI has to add, measure and remove a view for every line it passes, which takes longer than a frame.
+- Text is selected across lines, always on one side, so old and new code never mix. A double click selects a word, a triple click a line, and a click with Shift extends the selection.
+- A tab moves to the next multiple of four columns.
+- VoiceOver reads each line with its number and whether it was added or removed.
 - Files with more than 1,000 changed lines start collapsed. A commit with a patch over 20 MB is not shown.
 
 ## Known gaps
@@ -92,9 +95,6 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - When the commits of two threads alternate in a project, it has several groups in progress by the same thread. They open and close together, because the app remembers an open group by its threads.
 - A disabled project does not count as a user of a library branch.
 - Colors come from simple rules for each language, not from a compiler. Rare syntax, such as a regular expression with a quote in it, can get wrong colors. In JavaScript, a property named after a keyword, such as `type` in `{ type: 1 }`, looks like that keyword.
-- Without Word Wrap, a diff can be scrolled sideways past its longest line after the window got wider or the file with that line was collapsed. Measuring again at that moment could make the end of a long line unreachable.
-- Without Word Wrap, a line with a tab after about 48 characters overlaps other lines once the pointer rests on it, because SwiftUI has only twelve tab stops. None of the organization's projects has such a line.
-- After scrolling quickly through thousands of lines, a diff scrolls slowly for a while, because SwiftUI keeps the lines it has shown.
 - When the changed files of a commit have over 5 MB together, the colors depend only on the lines in the diff. A part that starts inside a long string or comment can then get wrong colors.
 - Pre-push hooks check the project's folder, which also has the work in progress on top of the pushed commits. Unfinished work can therefore fail the push of finished commits, or hide that they fail on their own.
 - When a push hook runs its checks in parallel, only the one that started last is shown as running.
@@ -104,7 +104,12 @@ An unpushed commit waits for the user. A pushed commit is settled. The user read
 - When commits were removed from a branch on GitHub, the copies on this Mac count as unpushed. Pushing or pulling adds them back. When they were removed since the last check, Push adds them back without listing them. When they were changed there instead, a pull can report a conflict between the old and the new version. `git pull --rebase` leaves the old versions out.
 - Git ignores spaces when it looks for the same change in two commits. Pull therefore leaves out an unpushed commit when one on GitHub differs from it only in spaces, and such a commit is hidden under Other branches. Telling them apart would make pulls report conflicts for commits that are on GitHub already.
 - A clone whose `origin` has a separate address for pushing is pushed there. None of the organization's clones has one.
-- The text of a diff can only be selected with the pointer, not with the keyboard.
+- The text of a diff can only be selected with the pointer, not with the keyboard. Its files can only be collapsed with the pointer or VoiceOver, because the whole diff is one view and macOS does not find the titles when it moves between buttons. The keyboard does not scroll a diff either.
+- When macOS always shows scroll bars and Word Wrap is off, the vertical one covers the last column or two of a diff until the user scrolls sideways.
+- While a file with thousands of changed lines is expanded, resizing the window or collapsing a file can take up to half a second, mostly with accents or tabs in the lines, because the app then measures all lines again. Such files start collapsed, and scrolling stays fast.
+- A changed line of several megabytes, such as a big JSON file without line breaks, can scroll less smoothly, because the app goes through the colors of the whole line for each part it draws.
+- A few wrapped lines in Chinese, Japanese or Korean can reach a little into the other side, because macOS sometimes makes them slightly too wide.
+- After a double or triple click in a diff, dragging extends the selection by characters, not by words or lines. The context menu has only Copy.
 - When the unpushed commits reach GitHub some other way between listing and Pull, for example through a pull request, they are listed as both unpushed and incoming after it. The next pull removes the copies, and Push is unavailable until then.
 - An agent without unpushed commits can work in a project while it is pulled. The app cannot tell, because it only looks for the threads of commits.
 - Some rare pulls can still replace or delete a file that Git ignores. None of them is worth more code:

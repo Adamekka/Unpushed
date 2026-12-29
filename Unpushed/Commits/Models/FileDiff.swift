@@ -4,6 +4,8 @@
 //  Copyright © 2026 Rivia Corp s.r.o.
 //
 
+import Foundation
+
 nonisolated struct FileDiff: Equatable, Identifiable {
     enum Change: Equatable {
         case added
@@ -123,4 +125,35 @@ nonisolated struct FileDiff: Equatable, Identifiable {
     let content: Content
     let addedCount: Int
     let removedCount: Int
+
+    /// What happened to the file besides its changed lines.
+    var notes: [String] {
+        let change: String? = switch self.change {
+            case .added:
+                String(localized: "new")
+
+            case let .copied(source):
+                String(localized: "copied from \(source)")
+
+            case .deleted:
+                String(localized: "deleted")
+
+            case .modified:
+                nil
+
+            case let .renamed(source):
+                String(localized: "was \(source)")
+        }
+        let executableChange: String? = switch self.executableChange {
+            case .added:
+                String(localized: "now executable")
+
+            case .none:
+                nil
+
+            case .removed:
+                String(localized: "no longer executable")
+        }
+        return [change, executableChange].compactMap(\.self)
+    }
 }
